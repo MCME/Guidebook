@@ -157,7 +157,24 @@ public sealed interface AreaGeometry {
          * blocks staff selected.
          */
         boolean containsBlock(int x, int y, int z) {
-            return containsBlock(corners(), minY, maxY, x, y, z);
+            // Most players asked about are nowhere near, and the box turns them away without copying the corners
+            // for WorldEdit, whose rule walks every edge
+            return y >= minY && y <= maxY && boundingBoxHolds(x, z) && containsBlock(corners(), minY, maxY, x, y, z);
+        }
+
+        /** Whether the polygon's bounding box holds the column at {@code x}, {@code z}, edges included. */
+        private boolean boundingBoxHolds(int x, int z) {
+            int minX = Integer.MAX_VALUE;
+            int maxX = Integer.MIN_VALUE;
+            int minZ = Integer.MAX_VALUE;
+            int maxZ = Integer.MIN_VALUE;
+            for (int i = 0; i < xs.size(); i++) {
+                minX = Math.min(minX, xs.get(i));
+                maxX = Math.max(maxX, xs.get(i));
+                minZ = Math.min(minZ, zs.get(i));
+                maxZ = Math.max(maxZ, zs.get(i));
+            }
+            return x >= minX && x <= maxX && z >= minZ && z <= maxZ;
         }
 
         /**
