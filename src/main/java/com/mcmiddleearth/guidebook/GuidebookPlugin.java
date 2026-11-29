@@ -19,6 +19,7 @@ package com.mcmiddleearth.guidebook;
 import com.mcmiddleearth.guidebook.area.AreaFolder;
 import com.mcmiddleearth.guidebook.area.AreaMarkers;
 import com.mcmiddleearth.guidebook.area.AreaStore;
+import com.mcmiddleearth.guidebook.command.DuplicateNotice;
 import com.mcmiddleearth.guidebook.command.GuidebookRootBrigadier;
 import com.mcmiddleearth.guidebook.events.GuidebookSendEvent;
 import com.mcmiddleearth.guidebook.text.ReloadReport;
@@ -161,6 +162,7 @@ public class GuidebookPlugin extends JavaPlugin {
 
         getServer().getPluginManager().registerEvents(new WatchmanListener(watchman), this);
         getServer().getPluginManager().registerEvents(new ChosenDisplayNotice(displaySwitchboard, this), this);
+        getServer().getPluginManager().registerEvents(new DuplicateNotice(areaStore, this), this);
         getServer()
                 .getScheduler()
                 .scheduleSyncRepeatingTask(

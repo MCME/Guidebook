@@ -2,6 +2,7 @@ package com.mcmiddleearth.guidebook.area;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
@@ -60,6 +61,19 @@ public final class AreaFolder implements AreaFiles {
     @Override
     public boolean delete(String worldName, String areaName) {
         return fileOf(worldName, areaName).delete();
+    }
+
+    @Override
+    public Optional<String> rename(String file, String newAreaName) {
+        File from = new File(dataFolder, file);
+        File to = new File(from.getParentFile(), newAreaName + ".yml");
+        try {
+            // Unlike File.renameTo, refuses to replace a file already there
+            Files.move(from.toPath(), to.toPath());
+        } catch (IOException ex) {
+            return Optional.empty();
+        }
+        return Optional.of(AreaFileLoader.shown(dataFolder, to));
     }
 
     private File fileOf(String worldName, String areaName) {

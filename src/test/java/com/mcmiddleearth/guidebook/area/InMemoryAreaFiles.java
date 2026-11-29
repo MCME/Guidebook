@@ -20,6 +20,7 @@ public final class InMemoryAreaFiles implements AreaFiles {
     private final Map<Key, YamlConfiguration> files = new LinkedHashMap<>();
     private boolean failNextWrite;
     private boolean failNextDelete;
+    private boolean failNextRename;
     private Optional<File> nextBackup = Optional.empty();
     private List<LoadProblem> nextFailures = List.of();
     private List<LoadProblem> nextWarnings = List.of();
@@ -62,6 +63,19 @@ public final class InMemoryAreaFiles implements AreaFiles {
         return files.remove(new Key(worldName, areaName)) != null;
     }
 
+    @Override
+    public Optional<String> rename(String file, String newAreaName) {
+        String world = file.substring(0, file.indexOf('/'));
+        String name = file.substring(world.length() + 1, file.length() - ".yml".length());
+        Key to = new Key(world, newAreaName);
+        if (failNextRename || files.containsKey(to)) {
+            failNextRename = false;
+            return Optional.empty();
+        }
+        files.put(to, files.remove(new Key(world, name)));
+        return Optional.of(world + "/" + newAreaName + ".yml");
+    }
+
     /** What the file of the Area {@code areaName} in {@code worldName} holds, if there is one. */
     Optional<YamlConfiguration> contents(String worldName, String areaName) {
         return Optional.ofNullable(files.get(new Key(worldName, areaName)));
@@ -73,6 +87,10 @@ public final class InMemoryAreaFiles implements AreaFiles {
 
     void failNextDelete() {
         failNextDelete = true;
+    }
+
+    void failNextRename() {
+        failNextRename = true;
     }
 
     /**

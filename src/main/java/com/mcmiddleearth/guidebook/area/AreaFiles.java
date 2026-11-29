@@ -46,4 +46,13 @@ public interface AreaFiles {
 
     /** @return false if there was no such file or it couldn't be deleted */
     boolean delete(String worldName, String areaName);
+
+    /**
+     * Renames an Area file in its own folder, so the Area it holds is named {@code newAreaName}. Never replaces another
+     * file.
+     *
+     * @param file the file, written as {@link AreaInFile#file} is
+     * @return the renamed file, written the same way, or empty if it couldn't be renamed
+     */
+    Optional<String> rename(String file, String newAreaName);
 }

@@ -72,19 +72,28 @@ final class GuidebookList {
     // the short indent gives long names room before the line wraps. The button tooltips are short, since a tooltip
     // covers the name to its right
     private static Component areaLine(Area area) {
-        String name = area.name();
-        Component nameText = Component.text(name, area.isEnabled() ? NamedTextColor.BLUE : NamedTextColor.GRAY)
-                .hoverEvent(HoverEvent.showText(nameHover(area)));
         return GuidebookMessages.infoShortIndented(
-                button("✎", NamedTextColor.WHITE, "edit", name, "Edit"),
-                " ",
-                button("W", NamedTextColor.GREEN, "warp", name, "Warp"),
-                " ",
-                button("⬚", NamedTextColor.AQUA, "select", name, "Set your WorldEdit selection to this area"),
-                " ",
-                button("🗑", NamedTextColor.RED, "delete", name, "Delete"),
-                Component.text("  ...  ", NamedTextColor.DARK_GRAY),
-                nameText);
+                buttons(area), Component.text("  ...  ", NamedTextColor.DARK_GRAY), name(area, nameHover(area)));
+    }
+
+    /** The buttons that run {@code edit}, {@code warp}, {@code select} and {@code delete} for the Area. */
+    static Component buttons(Area area) {
+        String name = area.name();
+        return Component.text()
+                .append(button("✎", NamedTextColor.WHITE, "edit", name, "Edit"))
+                .append(Component.text(" "))
+                .append(button("W", NamedTextColor.GREEN, "warp", name, "Warp"))
+                .append(Component.text(" "))
+                .append(button("⬚", NamedTextColor.AQUA, "select", name, "Set your WorldEdit selection to this area"))
+                .append(Component.text(" "))
+                .append(button("🗑", NamedTextColor.RED, "delete", name, "Delete"))
+                .build();
+    }
+
+    /** The Area's name, grey if it's Disabled, showing {@code hover} when hovered. */
+    static Component name(Area area, Component hover) {
+        return Component.text(area.name(), area.isEnabled() ? NamedTextColor.BLUE : NamedTextColor.GRAY)
+                .hoverEvent(HoverEvent.showText(hover));
     }
 
     // Clicking runs the command straight away; delete asks to confirm by itself
@@ -93,7 +102,7 @@ final class GuidebookList {
     }
 
     // The Title as players see it, the Shape with its dimensions, and Enabled or Disabled
-    private static Component nameHover(Area area) {
+    static Component nameHover(Area area) {
         Component title = AreaText.isVisiblyBlank(area.details().title())
                 ? Component.text("(no Title)", NamedTextColor.GRAY)
                 : AreaText.render(area.details().title());

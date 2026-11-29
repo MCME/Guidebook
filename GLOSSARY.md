@@ -13,7 +13,7 @@ A named region of a world with its own Title, Subtitle and Description. Player-f
 _Avoid_: guidebook, info area, region (when you mean the whole thing rather than its shape)
 
 **Area name**:
-The identifier of an Area. It is unique ignoring case and may contain only letters, digits and `_ - . +`. By convention it is written `<world>-<project>-<place>`, and each hyphen-separated segment can be searched on its own.
+The identifier of an Area. It is unique ignoring case and may contain only letters, digits and `_ - . +`. By convention it is written `<world>-<project>-<place>`, and each hyphen-separated segment can be searched on its own. A name ending in `-duplicate` (optionally followed by digits) is given only by Guidebook, to an Area whose file's name clashed with another's ignoring case on load. Such an Area is a **duplicate**, and its name without that ending is its **original name**. Staff are told about each duplicate until it is renamed or deleted.
 
 **Shape**:
 The geometry of an Area: a sphere, a cuboid, or a prism (a polygon extruded between two heights).

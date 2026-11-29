@@ -107,23 +107,23 @@ class AreaStoreTest {
     }
 
     @Test
-    void reloadPairsExactNamesFirstAndEachHeldAreaOnce() throws IOException {
+    void reloadKeepsBothAreasOfAClashAsTheSameAreasOnceRenamed() throws IOException {
         fileOf(sphereArea("Minas", 100));
         fileOf(sphereArea("minas", 300));
         store.reload();
         Area upper = store.find("Minas").orElseThrow();
-        Area lower = store.find("minas").orElseThrow();
+        Area duplicate = store.find("minas-duplicate").orElseThrow();
 
         store.reload();
 
         assertSame(upper, store.find("Minas").orElseThrow());
-        assertSame(lower, store.find("minas").orElseThrow());
+        assertSame(duplicate, store.find("minas-duplicate").orElseThrow());
         assertEquals(100, upper.warpPoint().x());
-        assertEquals(300, lower.warpPoint().x());
+        assertEquals(300, duplicate.warpPoint().x());
     }
 
     @Test
-    void aHeldAreaIsPairedIgnoringCaseWithOnlyOneFile() throws IOException {
+    void aHeldAreaIsPairedWithTheFileThatKeepsItsNameIgnoringCase() throws IOException {
         fileOf(sphereArea("Minas", 100));
         store.reload();
         Area minas = store.find("Minas").orElseThrow();
@@ -133,11 +133,11 @@ class AreaStoreTest {
         fileOf(sphereArea("MINAS", 300));
         store.reload();
 
-        Area lower = store.find("minas").orElseThrow();
-        Area upper = store.find("MINAS").orElseThrow();
-        assertEquals(Set.of("minas", "MINAS"), names());
-        assertNotSame(lower, upper);
-        assertTrue(lower == minas || upper == minas);
+        // middle-earth/MINAS.yml sorts first, so it keeps the name
+        assertEquals(Set.of("MINAS", "minas-duplicate"), names());
+        assertSame(minas, store.find("MINAS").orElseThrow());
+        assertEquals("MINAS", minas.name());
+        assertNotSame(minas, store.find("minas-duplicate").orElseThrow());
     }
 
     @Test
@@ -267,29 +267,111 @@ class AreaStoreTest {
     }
 
     @Test
-    void anAreaNameInTwoWorldsIsAFailureAndOnlyOneOfThemLoads() throws IOException {
+    void anAreaNameInTwoWorldsIsRenamedToADuplicateWithAWarningLogged() throws IOException {
         fileOf(sphereArea("bree", 0));
-        fileOf(Area.create(
-                "bree", "world_nether", new WarpPoint(0, 64, 0, 0, 0), new AreaGeometry.Sphere(0, 64, 0, 5)));
+        fileOf(sphereIn("world_nether", "bree", 0));
 
         ReloadSummary summary = store.reload();
 
-        assertEquals(
-                new ReloadSummary(
-                        2,
-                        1,
-                        0,
-                        List.of(new LoadProblem(
-                                "world_nether/bree.yml",
-                                "same name as middle-earth/bree.yml",
-                                "Another file, middle-earth/bree.yml, has the same Area name, and that one was"
-                                        + " loaded.",
-                                Optional.of("rename or delete one of them, then /guidebook reload."))),
-                        List.of(),
-                        List.of()),
-                summary);
+        LoadProblem renamed = new LoadProblem(
+                "world_nether/bree-duplicate.yml",
+                "renamed, same name as middle-earth/bree.yml",
+                "Another file, middle-earth/bree.yml, has the same Area name ignoring case, so this file,"
+                        + " world_nether/bree.yml, was renamed and loaded as Area bree-duplicate.",
+                Optional.of("compare the two Areas, then /guidebook delete one or /guidebook rename it."));
+        assertEquals(new ReloadSummary(2, 2, 0, List.of(), List.of(renamed), List.of()), summary);
         assertEquals("middle-earth", store.find("bree").orElseThrow().worldName());
-        assertEquals(List.of(summary.failures().getFirst().logLine()), messagesAt(Level.SEVERE));
+        assertEquals("world_nether", store.find("bree-duplicate").orElseThrow().worldName());
+        assertEquals(List.of(renamed.logLine()), messagesAt(Level.WARNING));
+    }
+
+    @Test
+    void threeClashingFilesGetTheFirstFreeDuplicateNamesIgnoringCase() throws IOException {
+        fileOf(sphereIn("a", "minas", 0));
+        fileOf(sphereIn("b", "Minas", 100));
+        fileOf(sphereIn("c", "MINAS", 200));
+        fileOf(sphereIn("d", "Minas-Duplicate", 300));
+
+        store.reload();
+
+        assertEquals(Set.of("minas", "Minas-duplicate2", "MINAS-duplicate3", "Minas-Duplicate"), names());
+        assertEquals(
+                100, store.find("minas-duplicate2").orElseThrow().warpPoint().x());
+        assertEquals(
+                200, store.find("minas-duplicate3").orElseThrow().warpPoint().x());
+    }
+
+    @Test
+    void whichFileKeepsTheNameDoesntDependOnTheOrderTheFilesWereFound() throws IOException {
+        fileOf(sphereIn("world_nether", "minas", 100));
+        fileOf(sphereIn("world", "Minas", 0));
+
+        store.reload();
+
+        assertEquals("world", store.find("Minas").orElseThrow().worldName());
+        assertEquals("world_nether", store.find("minas-duplicate").orElseThrow().worldName());
+    }
+
+    @Test
+    void aClashingFileThatCantBeRenamedIsAFailureAndTheOtherAreasLoad() throws IOException {
+        fileOf(sphereIn("world", "minas", 0));
+        fileOf(sphereIn("world_nether", "minas", 100));
+        fileOf(sphereIn("world", "edoras", 200));
+        files.failNextRename();
+
+        ReloadSummary summary = store.reload();
+
+        assertEquals(Set.of("minas", "edoras"), names());
+        assertEquals(
+                List.of(new LoadProblem(
+                        "world_nether/minas.yml",
+                        "same name as world/minas.yml",
+                        "Another file, world/minas.yml, has the same Area name ignoring case, and that one was loaded."
+                                + " This file couldn't be renamed to minas-duplicate.yml.",
+                        Optional.of("rename or delete one of them, then /guidebook reload."))),
+                summary.failures());
+        assertTrue(files.contents("world_nether", "minas").isPresent());
+    }
+
+    @Test
+    void namesDifferingInMoreThanCaseAreLeftAlone() throws IOException {
+        fileOf(sphereIn("world", "minas", 0));
+        fileOf(sphereIn("world_nether", "minas-tirith", 100));
+
+        ReloadSummary summary = store.reload();
+
+        assertEquals(Set.of("minas", "minas-tirith"), names());
+        assertEquals(List.of(), summary.warnings());
+    }
+
+    @Test
+    void everyAreaOfAClashGetsItsOwnMarker() throws IOException {
+        fileOf(sphereIn("world", "Minas", 0));
+        fileOf(sphereIn("world_nether", "minas", 100));
+
+        store.reload();
+
+        assertEquals(Set.of(AreaMarkers.id("Minas"), AreaMarkers.id("minas-duplicate")), layer.ids());
+    }
+
+    /** A sphere of radius 5 at {@code x} in {@code worldName}, filed in that world's folder. */
+    private static Area sphereIn(String worldName, String name, int x) {
+        return Area.create(name, worldName, new WarpPoint(x, 64, 0, 0, 0), new AreaGeometry.Sphere(x, 64, 0, 5));
+    }
+
+    @Test
+    void reloadRenamesAFileWhoseNameDiffersOnlyInCaseToADuplicateAndLoadsBoth() throws IOException {
+        fileOf(sphereIn("world", "Minas", 0));
+        fileOf(sphereIn("world_nether", "minas", 100));
+
+        ReloadSummary summary = store.reload();
+
+        assertEquals(Set.of("Minas", "minas-duplicate"), names());
+        assertEquals("world_nether", store.find("minas-duplicate").orElseThrow().worldName());
+        assertTrue(files.contents("world_nether", "minas-duplicate").isPresent());
+        assertTrue(files.contents("world_nether", "minas").isEmpty());
+        assertEquals(2, summary.loadedCount());
+        assertTrue(summary.loadedAll());
     }
 
     private static final AreaDetails NEW_DETAILS =
@@ -781,13 +863,61 @@ class AreaStoreTest {
     }
 
     @Test
-    void findsAnAreaByNameIgnoringCaseWithAnExactMatchWinning() throws IOException {
-        holding(sphereArea("minas", 0), sphereArea("Edoras", 100), sphereArea("edoras", 200));
+    void findsAnAreaByNameIgnoringCase() throws IOException {
+        holding(sphereArea("minas", 0), sphereArea("Edoras", 100));
 
         assertEquals("minas", store.find("MINAS").orElseThrow().name());
-        assertEquals("edoras", store.find("edoras").orElseThrow().name());
-        assertEquals("Edoras", store.find("Edoras").orElseThrow().name());
+        assertEquals("Edoras", store.find("edoras").orElseThrow().name());
         assertTrue(store.find("rohan").isEmpty());
+    }
+
+    @Test
+    void groupsEachDuplicateWithTheAreaOfItsOriginalNameIgnoringCase() throws IOException {
+        holding(
+                sphereArea("Minas", 0),
+                sphereArea("minas-duplicate", 100),
+                sphereArea("MINAS-duplicate2", 200),
+                sphereArea("edoras-duplicate", 300),
+                sphereArea("rohan", 400));
+        Area minas = store.find("Minas").orElseThrow();
+
+        assertEquals(
+                List.of(
+                        new AreaStore.Clash(
+                                Optional.empty(),
+                                List.of(store.find("edoras-duplicate").orElseThrow())),
+                        new AreaStore.Clash(
+                                Optional.of(minas),
+                                List.of(
+                                        store.find("minas-duplicate").orElseThrow(),
+                                        store.find("MINAS-duplicate2").orElseThrow()))),
+                store.clashes());
+    }
+
+    // A duplicate's file copied by hand clashes with the duplicate, but both are copies of the original
+    @Test
+    void aDuplicateOfADuplicateIsGroupedOnceWithTheFirstOriginal() throws IOException {
+        fileOf(sphereIn("world", "minas", 0));
+        fileOf(sphereIn("world", "minas-duplicate", 100));
+        fileOf(sphereIn("world_nether", "minas-duplicate", 200));
+        store.reload();
+
+        assertEquals(
+                List.of(new AreaStore.Clash(
+                        store.find("minas"),
+                        List.of(
+                                store.find("minas-duplicate").orElseThrow(),
+                                store.find("minas-duplicate-duplicate").orElseThrow()))),
+                store.clashes());
+    }
+
+    @Test
+    void thereAreNoClashesOnceNoNameEndsInTheDuplicateSuffix() throws IOException {
+        holding(sphereArea("minas", 0), sphereArea("minas-duplicate", 100));
+
+        store.delete(store.find("minas-duplicate").orElseThrow());
+
+        assertEquals(List.of(), store.clashes());
     }
 
     @ParameterizedTest
@@ -802,6 +932,20 @@ class AreaStoreTest {
         assertEquals(
                 Optional.of("'" + name + "' isn't a valid Area name. Use only letters, digits and _ - . +"),
                 store.newNameProblem(name));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"foo-duplicate", "foo-DUPLICATE", "foo-duplicate3"})
+    void aNewNameEndingInTheDuplicateSuffixIsRefused(String name) {
+        assertEquals(
+                Optional.of("'" + name + "' ends in -duplicate, which is kept for the duplicates Guidebook renames."),
+                store.newNameProblem(name));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"foo-duplicates", "duplicate-foo"})
+    void aNewNameOnlyContainingDuplicateIsAccepted(String name) {
+        assertEquals(Optional.empty(), store.newNameProblem(name));
     }
 
     @Test

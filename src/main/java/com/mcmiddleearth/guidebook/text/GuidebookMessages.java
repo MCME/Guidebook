@@ -8,6 +8,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -24,6 +25,8 @@ public final class GuidebookMessages {
     public static final TextColor STRESSED = NamedTextColor.GREEN;
     private static final TextColor ERROR = NamedTextColor.RED;
     private static final TextColor ERROR_STRESSED = NamedTextColor.DARK_RED;
+    private static final TextColor ACTION_NEEDED = NamedTextColor.GOLD;
+    private static final TextColor ACTION_NEEDED_STRESSED = NamedTextColor.YELLOW;
 
     private static final String PLUGIN_NAME = "Guidebook";
     private static final String PREFIX = "[" + PLUGIN_NAME + "] ";
@@ -47,6 +50,23 @@ public final class GuidebookMessages {
      */
     public static Component error(Object... parts) {
         return prefixed(ERROR, ERROR_STRESSED, parts);
+    }
+
+    /**
+     * A line starting with the {@code [Guidebook]} prefix and a bold {@code [Staff]} tag, in gold with
+     * {@link #stressed} parts in yellow, for a problem staff must fix. Blue info lines are easy to skim past, so this
+     * one stands out, and hovering the tag says only staff see it.
+     */
+    public static Component actionNeeded(Object... parts) {
+        Component tag = Component.text("[Staff]", ACTION_NEEDED, TextDecoration.BOLD)
+                .hoverEvent(HoverEvent.showText(Component.text("Only staff see this.")));
+        return Component.text()
+                .color(ACTION_NEEDED)
+                .append(Component.text(PREFIX, PREFIX_COLOR))
+                .append(tag)
+                .append(Component.text(" "))
+                .append(components(ACTION_NEEDED_STRESSED, parts))
+                .build();
     }
 
     public static void sendInfo(CommandSender recipient, Object... parts) {

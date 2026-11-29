@@ -236,6 +236,7 @@ class GuidebookRoot {
                 new ArrayList<>(ReloadReport.forChat(plugin.getAreaStore().reload()));
         plugin.reloadDisplay();
         report.add(ChosenDisplayNotice.current(plugin.getDisplaySwitchboard()));
+        report.addAll(DuplicateNotice.lines(plugin.getAreaStore().clashes()));
         GuidebookMessages.startBlock(sender);
         report.forEach(line -> GuidebookMessages.send(sender, line));
     }

@@ -7,11 +7,14 @@ import java.util.Collection;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
 import java.util.logging.Logger;
 import java.util.regex.Pattern;
 
@@ -30,6 +33,8 @@ public final class AreaStore {
     // The characters Brigadier allows in an unquoted word, so every name can be typed as one argument
     private static final Pattern VALID_NAME = Pattern.compile("[0-9A-Za-z_\\-.+]+");
 
+    // Keyed by lowercase name, since names are unique ignoring case: reload renames clashing files and create and
+    // rename refuse a name taken ignoring case
     private final Map<String, Area> areas = new HashMap<>();
 
     private final AreaFiles files;
@@ -51,9 +56,9 @@ public final class AreaStore {
      * Makes the Areas what the files hold, and draws the Web map again from scratch. Each problem is logged.
      *
      * <p>An Area the store holds whose name a file still has keeps being the same object, taking what its file now
-     * holds, so players standing in it aren't Welcomed again. Names are paired exactly first, then ignoring case, and
-     * each held Area at most once; an Area paired ignoring case takes its file's spelling. A held Area no file was
-     * paired with is dropped.
+     * holds, so players standing in it aren't Welcomed again. Names are paired ignoring case, so a file renamed by hand
+     * to another case of its name keeps its Area, which takes the file's spelling. A held Area no file was paired with
+     * is dropped.
      */
     public ReloadSummary reload() {
         Map<String, Area> held = new HashMap<>(areas);
@@ -64,35 +69,76 @@ public final class AreaStore {
                 .ifPresent(backup -> logger.info("Backed up the Guidebook folder to " + backup
                         + " before converting Guidebook areas from Legacy markup to MiniMessage."));
         List<LoadProblem> failures = new ArrayList<>(loaded.failures());
-        // Areas are named by the files' names, so two files of one name can only be in different folders. Sorted, so
-        // which of them loads doesn't depend on the order the files were found
-        Map<String, String> fileOfName = new HashMap<>();
-        List<Area> loadedAreas = new ArrayList<>();
-        loaded.found().stream()
-                .sorted(Comparator.comparing(AreaFiles.AreaInFile::file))
-                .forEach(found -> {
-                    String name = found.area().name();
-                    String first = fileOfName.putIfAbsent(name, found.file());
-                    if (first == null) {
-                        loadedAreas.add(found.area());
-                    } else {
-                        failures.add(new LoadProblem(
-                                found.file(),
-                                "same name as " + first,
-                                "Another file, " + first + ", has the same Area name, and that one was loaded.",
-                                Optional.of("rename or delete one of them, then /guidebook reload.")));
-                    }
-                });
+        List<LoadProblem> renames = new ArrayList<>();
+        List<Area> loadedAreas = renameClashes(loaded.found(), failures, renames);
         holdLoadedAreas(held, loadedAreas);
         failures.forEach(problem -> logger.severe(problem.logLine()));
         loaded.warnings().forEach(problem -> logger.severe(problem.logLine()));
+        renames.forEach(problem -> logger.warning(problem.logLine()));
 
         webMapLayer.clear();
         drawAreas();
         int disabledCount =
                 (int) areas.values().stream().filter(area -> !area.isEnabled()).count();
+        List<LoadProblem> warnings = new ArrayList<>(loaded.warnings());
+        warnings.addAll(renames);
         return new ReloadSummary(
-                loaded.areaFileCount(), areas.size(), disabledCount, failures, loaded.warnings(), loaded.unconverted());
+                loaded.areaFileCount(), areas.size(), disabledCount, failures, warnings, loaded.unconverted());
+    }
+
+    /**
+     * The Areas found, with each file whose name clashes with an earlier one's ignoring case renamed to a duplicate
+     * (see {@link DuplicateName}), so every name is unique ignoring case. Files are taken in order of their paths, so
+     * which keeps the name doesn't depend on the order they were found. Each rename is added to {@code renames}, and a
+     * file that couldn't be renamed is left out and added to {@code failures}.
+     */
+    private List<Area> renameClashes(
+            List<AreaFiles.AreaInFile> found, List<LoadProblem> failures, List<LoadProblem> renames) {
+        Set<String> takenNames = new HashSet<>();
+        found.forEach(inFile -> takenNames.add(lowercase(inFile.area().name())));
+        Map<String, String> fileOfName = new HashMap<>();
+        List<Area> loadedAreas = new ArrayList<>();
+        for (AreaFiles.AreaInFile inFile : found.stream()
+                .sorted(Comparator.comparing(AreaFiles.AreaInFile::file))
+                .toList()) {
+            Area area = inFile.area();
+            String name = area.name();
+            String first = fileOfName.putIfAbsent(lowercase(name), inFile.file());
+            if (first == null) {
+                loadedAreas.add(area);
+                continue;
+            }
+            String newName = DuplicateName.freeName(name, takenNames);
+            Optional<String> renamed = files.rename(inFile.file(), newName);
+            if (renamed.isEmpty()) {
+                failures.add(new LoadProblem(
+                        inFile.file(),
+                        "same name as " + first,
+                        sameNameAs(first) + ", and that one was loaded. This file couldn't be renamed to " + newName
+                                + ".yml.",
+                        Optional.of("rename or delete one of them, then /guidebook reload.")));
+                continue;
+            }
+            takenNames.add(lowercase(newName));
+            fileOfName.put(lowercase(newName), renamed.get());
+            area.setName(newName);
+            loadedAreas.add(area);
+            renames.add(new LoadProblem(
+                    renamed.get(),
+                    "renamed, same name as " + first,
+                    sameNameAs(first) + ", so this file, " + inFile.file() + ", was renamed and loaded as Area "
+                            + newName + ".",
+                    Optional.of("compare the two Areas, then /guidebook delete one or /guidebook rename it.")));
+        }
+        return loadedAreas;
+    }
+
+    private static String sameNameAs(String firstFile) {
+        return "Another file, " + firstFile + ", has the same Area name ignoring case";
+    }
+
+    private static String lowercase(String name) {
+        return name.toLowerCase(Locale.ROOT);
     }
 
     /**
@@ -111,7 +157,7 @@ public final class AreaStore {
             return new ChangeOutcome.NotWritten(ex);
         }
 
-        areas.put(area.name(), area);
+        areas.put(lowercase(area.name()), area);
         drawAreas();
         return new ChangeOutcome.Done();
     }
@@ -126,7 +172,7 @@ public final class AreaStore {
                     + " in the folder of world " + area.worldName() + "."));
         }
 
-        areas.remove(area.name());
+        areas.remove(lowercase(area.name()));
         eraseArea(area.name());
         drawAreas();
         return new ChangeOutcome.Done();
@@ -207,24 +253,20 @@ public final class AreaStore {
         return new ChangeOutcome.Done();
     }
 
-    /**
-     * The Area a typed name reaches, ignoring case. An Area with exactly that name wins, for folders that already hold
-     * names differing only in case.
-     */
+    /** The Area a typed name reaches, ignoring case. */
     public Optional<Area> find(String name) {
-        Area exact = areas.get(name);
-        if (exact != null) {
-            return Optional.of(exact);
-        }
-        return areas.values().stream()
-                .filter(area -> area.name().equalsIgnoreCase(name))
-                .findFirst();
+        return Optional.ofNullable(areas.get(lowercase(name)));
     }
 
     /** Why the name can't be given to a new or renamed Area, or empty if it can. */
     public Optional<String> newNameProblem(String name) {
         if (!VALID_NAME.matcher(name).matches()) {
             return Optional.of("'" + name + "' isn't a valid Area name. Use only letters, digits and _ - . +");
+        }
+        // So only a reload can make a duplicate, and the name alone marks one
+        if (DuplicateName.isDuplicate(name)) {
+            return Optional.of("'" + name + "' ends in " + DuplicateName.SUFFIX
+                    + ", which is kept for the duplicates Guidebook renames.");
         }
         return find(name).map(area -> "Area " + area.name() + " already has that name");
     }
@@ -242,6 +284,33 @@ public final class AreaStore {
         return areas.values().stream()
                 .filter(area -> anySegmentStartsWith(area.name(), search))
                 .map(area -> new Suggestion(area.name(), area.details().title(), area.shape(), !area.isEnabled()))
+                .toList();
+    }
+
+    /**
+     * The duplicates (see {@link DuplicateName}) of one original name, with the Area that has it, if one still does.
+     *
+     * @param duplicates in order of name, ignoring case
+     */
+    public record Clash(Optional<Area> original, List<Area> duplicates) {}
+
+    /**
+     * A clash for each original name some duplicate has, in order of that name ignoring case; none once no Area is a
+     * duplicate. Each lasts until its duplicates are renamed or deleted, even if the original Area is deleted first.
+     */
+    public List<Clash> clashes() {
+        Map<String, List<Area>> duplicatesOfName = new TreeMap<>();
+        areas.values()
+                .forEach(area -> DuplicateName.originalName(area.name())
+                        .ifPresent(original -> duplicatesOfName
+                                .computeIfAbsent(lowercase(original), name -> new ArrayList<>())
+                                .add(area)));
+        return duplicatesOfName.entrySet().stream()
+                .map(entry -> new Clash(
+                        find(entry.getKey()),
+                        entry.getValue().stream()
+                                .sorted(Comparator.comparing(Area::name, String.CASE_INSENSITIVE_ORDER))
+                                .toList()))
                 .toList();
     }
 
@@ -265,39 +334,22 @@ public final class AreaStore {
 
     /** Holds each loaded Area, or the held Area it pairs with (see {@link #reload}) taking what the loaded one has. */
     private void holdLoadedAreas(Map<String, Area> held, List<Area> loadedAreas) {
-        List<Area> unpaired = new ArrayList<>();
         for (Area loadedArea : loadedAreas) {
-            Area exact = held.remove(loadedArea.name());
-            if (exact == null) {
-                unpaired.add(loadedArea);
+            Area heldArea = held.get(lowercase(loadedArea.name()));
+            if (heldArea == null) {
+                areas.put(lowercase(loadedArea.name()), loadedArea);
             } else {
-                hold(exact, loadedArea);
+                heldArea.takeFrom(loadedArea);
+                areas.put(lowercase(heldArea.name()), heldArea);
             }
         }
-        for (Area loadedArea : unpaired) {
-            Optional<Area> sameIgnoringCase = held.values().stream()
-                    .filter(area -> area.name().equalsIgnoreCase(loadedArea.name()))
-                    .min(Comparator.comparing(Area::name));
-            sameIgnoringCase.ifPresentOrElse(
-                    area -> {
-                        held.remove(area.name());
-                        hold(area, loadedArea);
-                    },
-                    () -> areas.put(loadedArea.name(), loadedArea));
-        }
-    }
-
-    /** Holds {@code area}, given everything {@code loadedArea} has. */
-    private void hold(Area area, Area loadedArea) {
-        area.takeFrom(loadedArea);
-        areas.put(area.name(), area);
     }
 
     /** Gives the Area {@code name}, keeping it under that name in the store. */
     private void giveName(Area area, String name) {
-        areas.remove(area.name());
+        areas.remove(lowercase(area.name()));
         area.setName(name);
-        areas.put(name, area);
+        areas.put(lowercase(name), area);
     }
 
     /**
@@ -305,7 +357,7 @@ public final class AreaStore {
      * (see the class Javadoc).
      */
     private boolean isCurrent(Area area) {
-        return areas.get(area.name()) == area;
+        return areas.get(lowercase(area.name())) == area;
     }
 
     /**

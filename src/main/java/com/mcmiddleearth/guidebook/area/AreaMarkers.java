@@ -123,7 +123,7 @@ public final class AreaMarkers {
         Footprint footprint = Footprint.of(area.geometry());
         return drawn.stream()
                 .filter(other -> other.worldName().equals(area.worldName()))
-                .filter(other -> !other.name().equalsIgnoreCase(area.name()))
+                .filter(other -> other != area)
                 .anyMatch(other -> {
                     Footprint inner = Footprint.of(other.geometry());
                     // Of two Areas with the same box, one is left filled so it can be clicked anywhere inside
