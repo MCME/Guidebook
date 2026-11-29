@@ -28,46 +28,67 @@ public final class AreaFileLoader {
 
     private AreaFileLoader() {}
 
-    /** An Area file that loaded, holding MiniMessage text. */
-    public record LoadedArea(String name, File file, YamlConfiguration config) {}
-
     /**
-     * @param backup the folder the data folder was copied to, if this load converted anything
-     * @param problems one message per file that couldn't be loaded, to be logged
+     * An Area file that loaded, holding MiniMessage text.
+     *
+     * @param shown the file as {@link LoadProblem#file} writes it
      */
-    public record Outcome(List<LoadedArea> areas, Optional<File> backup, List<String> problems) {}
+    public record LoadedArea(String name, File file, String shown, YamlConfiguration config) {}
+
+    /** What a load found, its parts as {@link AreaFiles.Loaded}'s, but with each Area's file still to be read. */
+    public record Outcome(
+            List<LoadedArea> areas,
+            int areaFileCount,
+            Optional<File> backup,
+            List<LoadProblem> failures,
+            List<LoadProblem> warnings,
+            List<LoadProblem> unconverted) {}
 
     /** @param now names the backup folder */
     public static Outcome load(File dataFolder, LocalDateTime now) {
-        List<String> problems = new ArrayList<>();
+        List<LoadProblem> failures = new ArrayList<>();
         List<LoadedArea> areas = new ArrayList<>();
-        for (File file : areaFiles(dataFolder)) {
+        // Listed before converting, so only files set aside by an earlier load are waiting
+        List<LoadProblem> unconverted = filesEndingIn(dataFolder, UNCONVERTED_EXTENSION).stream()
+                .map(file -> waiting(dataFolder, file))
+                .toList();
+        List<File> areaFiles = filesEndingIn(dataFolder, EXTENSION);
+        for (File file : areaFiles) {
             YamlConfiguration config = new YamlConfiguration();
             try {
                 config.load(file);
-                areas.add(new LoadedArea(shortName(file), file, config));
+                areas.add(new LoadedArea(shortName(file), file, shown(dataFolder, file), config));
             } catch (IOException | InvalidConfigurationException ex) {
-                problems.add("Couldn't read Guidebook area file " + file + ": " + ex.getMessage());
+                failures.add(new LoadProblem(
+                        shown(dataFolder, file),
+                        "isn't valid YAML",
+                        "This file isn't valid YAML: " + ex.getMessage(),
+                        Optional.of("correct the YAML, then /guidebook reload.")));
             }
         }
 
         if (areas.stream().allMatch(area -> LegacyMarkupConverter.isMiniMessage(area.config()))) {
-            return new Outcome(areas, Optional.empty(), problems);
+            return new Outcome(areas, areaFiles.size(), Optional.empty(), failures, List.of(), unconverted);
         }
         File backup = backupFolder(dataFolder, now);
         try {
             copyFolder(dataFolder.toPath(), backup.toPath());
         } catch (IOException | UncheckedIOException ex) {
             // Nothing is converted without a backup. The Legacy Areas wait for a load whose backup works
-            problems.add("Couldn't back up " + dataFolder + " to " + backup + ", so no Guidebook area in Legacy markup"
-                    + " was converted or loaded: " + ex.getMessage());
+            failures.add(new LoadProblem(
+                    dataFolder.getName() + "/",
+                    "couldn't be backed up, so no Legacy markup was converted",
+                    "Couldn't copy this folder to " + backup + " before converting Legacy markup, so no Area in"
+                            + " Legacy markup was converted or loaded: " + ex.getMessage(),
+                    Optional.empty()));
             List<LoadedArea> miniMessage = areas.stream()
                     .filter(area -> LegacyMarkupConverter.isMiniMessage(area.config()))
                     .toList();
-            return new Outcome(miniMessage, Optional.empty(), problems);
+            return new Outcome(miniMessage, areaFiles.size(), Optional.empty(), failures, List.of(), unconverted);
         }
 
         List<LoadedArea> loaded = new ArrayList<>();
+        List<LoadProblem> warnings = new ArrayList<>();
         for (LoadedArea area : areas) {
             switch (LegacyMarkupConverter.convert(area.config())) {
                 case LegacyMarkupConverter.AlreadyMiniMessage ignored -> loaded.add(area);
@@ -76,39 +97,65 @@ public final class AreaFileLoader {
                     try {
                         area.config().save(area.file());
                     } catch (IOException ex) {
-                        problems.add("Converted Guidebook area " + area.name() + " to MiniMessage, but couldn't"
-                                + " write " + area.file() + ". It will be converted again on the next load: "
-                                + ex.getMessage());
+                        warnings.add(new LoadProblem(
+                                area.shown(),
+                                "converted, but couldn't be written back",
+                                "Its Legacy markup was converted to MiniMessage, but this file couldn't be written,"
+                                        + " so it will be converted again on the next load: " + ex.getMessage(),
+                                Optional.empty()));
                     }
                 }
-                case LegacyMarkupConverter.Failed failed -> problems.add(setAside(area, failed.problem()));
+                case LegacyMarkupConverter.Failed failed -> failures.add(setAside(area, failed.problem()));
             }
         }
-        return new Outcome(loaded, Optional.of(backup), problems);
+        return new Outcome(loaded, areaFiles.size(), Optional.of(backup), failures, warnings, unconverted);
     }
 
-    private static String setAside(LoadedArea area, String problem) {
+    private static LoadProblem setAside(LoadedArea area, String problem) {
         File unconverted = new File(area.file().getParentFile(), area.name() + UNCONVERTED_EXTENSION);
-        String renamed = area.file().renameTo(unconverted)
-                ? "It was renamed to " + unconverted + ". Fix its markup by hand, then rename it back to "
-                        + area.file().getName() + " and it will be converted on the next load."
-                : "It couldn't be renamed to " + unconverted + ", so it will be tried again on the next load.";
-        return "Guidebook area " + area.name() + " isn't loaded, because the Legacy markup in " + area.file()
-                + " couldn't be converted to MiniMessage: " + problem + ". " + renamed;
+        boolean renamed = area.file().renameTo(unconverted);
+        String after = renamed
+                ? "It was renamed to " + unconverted.getName() + "."
+                : "It couldn't be renamed to " + unconverted.getName() + ", so it will be tried again on the next"
+                        + " load.";
+        return new LoadProblem(
+                area.shown(),
+                "couldn't convert its Legacy markup" + (renamed ? ", so it was set aside" : ""),
+                "Its Legacy markup couldn't be converted to MiniMessage: " + problem + ". " + after,
+                renamed ? Optional.of(fixByHand(area.file().getName())) : Optional.empty());
+    }
+
+    private static LoadProblem waiting(File dataFolder, File unconverted) {
+        String name = unconverted.getName();
+        return new LoadProblem(
+                shown(dataFolder, unconverted),
+                "fix by hand",
+                "Its Legacy markup couldn't be converted, so an earlier load set it aside.",
+                Optional.of(fixByHand(name.substring(0, name.length() - UNCONVERTED_EXTENSION.length()) + EXTENSION)));
+    }
+
+    // What staff do about a file set aside as .yml.unconverted, which was originalName
+    private static String fixByHand(String originalName) {
+        return "correct its markup by hand, rename it back to " + originalName + ", then /guidebook reload.";
+    }
+
+    /** {@code file} as {@link LoadProblem#file} writes it: relative to the data folder, with {@code /} between. */
+    static String shown(File dataFolder, File file) {
+        return dataFolder.toPath().relativize(file.toPath()).toString().replace(File.separatorChar, '/');
     }
 
     // Each world's Areas are in a folder named after it
-    private static List<File> areaFiles(File dataFolder) {
+    private static List<File> filesEndingIn(File dataFolder, String extension) {
         List<File> files = new ArrayList<>();
         File[] worldFolders = dataFolder.listFiles(File::isDirectory);
         if (worldFolders == null) {
             return files;
         }
         for (File worldFolder : worldFolders) {
-            File[] areaFiles = worldFolder.listFiles(
-                    file -> file.isFile() && file.getName().endsWith(EXTENSION));
-            if (areaFiles != null) {
-                files.addAll(List.of(areaFiles));
+            File[] matching = worldFolder.listFiles(
+                    file -> file.isFile() && file.getName().endsWith(extension));
+            if (matching != null) {
+                files.addAll(List.of(matching));
             }
         }
         return files;

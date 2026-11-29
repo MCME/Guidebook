@@ -10,6 +10,7 @@ import com.mcmiddleearth.guidebook.area.WorldPoint;
 import com.mcmiddleearth.guidebook.dialog.EditDialog;
 import com.mcmiddleearth.guidebook.dialog.PlacementDialog;
 import com.mcmiddleearth.guidebook.text.GuidebookMessages;
+import com.mcmiddleearth.guidebook.text.ReloadReport;
 import com.mcmiddleearth.guidebook.worldedit.WorldEditSelections;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -18,6 +19,7 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
 import net.strokkur.commands.Command;
 import net.strokkur.commands.DefaultExecutes;
 import net.strokkur.commands.Executes;
@@ -228,7 +230,11 @@ class GuidebookRoot {
     @Executes("reload")
     @Permission(STAFF)
     void reload(CommandSender sender) {
-        GuidebookPlugin.getPluginInstance().getAreaStore().reload();
-        GuidebookMessages.sendInfo(sender, "All Guidebook areas reloaded from file.");
+        List<Component> report = ReloadReport.forChat(
+                GuidebookPlugin.getPluginInstance().getAreaStore().reload());
+        if (report.size() > 1) {
+            GuidebookMessages.startBlock(sender);
+        }
+        report.forEach(line -> GuidebookMessages.send(sender, line));
     }
 }

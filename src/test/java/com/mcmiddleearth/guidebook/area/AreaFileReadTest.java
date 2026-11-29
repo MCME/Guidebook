@@ -38,7 +38,7 @@ class AreaFileReadTest {
     }
 
     private Area onlyArea(AreaFiles.Loaded loaded) {
-        assertEquals(List.of(), loaded.problems());
+        assertEquals(List.of(), loaded.failures());
         assertEquals(1, loaded.areas().size());
         return loaded.areas().getFirst();
     }
@@ -147,10 +147,10 @@ class AreaFileReadTest {
         AreaFiles.Loaded loaded = new AreaFolder(dataFolder.toFile()).loadAll();
 
         assertEquals(List.of(), loaded.areas());
-        assertEquals(1, loaded.problems().size());
+        assertEquals(1, loaded.failures().size());
         assertTrue(
-                loaded.problems().getFirst().contains("edoras"),
-                loaded.problems().getFirst());
+                loaded.failures().getFirst().logLine().contains("edoras"),
+                loaded.failures().getFirst().logLine());
     }
 
     @Test
@@ -213,10 +213,10 @@ class AreaFileReadTest {
         AreaFiles.Loaded loaded = new AreaFolder(dataFolder.toFile()).loadAll();
 
         assertEquals(List.of(), loaded.areas());
-        assertEquals(1, loaded.problems().size());
+        assertEquals(1, loaded.failures().size());
         assertTrue(
-                loaded.problems().getFirst().endsWith("names no world."),
-                loaded.problems().getFirst());
+                loaded.failures().getFirst().why().endsWith("names no world."),
+                loaded.failures().getFirst().why());
     }
 
     private Map<String, Object> sampleValues(String sample) throws IOException {

@@ -158,9 +158,10 @@ class AreaFileLoaderTest {
         assertFalse(Files.exists(broken));
         Path setAside = broken.resolveSibling("broken.yml.unconverted");
         assertEquals(BROKEN_MARKUP, Files.readString(setAside));
-        assertEquals(1, outcome.problems().size());
-        String problem = outcome.problems().getFirst();
-        assertTrue(problem.contains(setAside.toFile().getPath()), problem);
+        assertEquals(1, outcome.failures().size());
+        assertEquals("world/broken.yml", outcome.failures().getFirst().file());
+        String problem = outcome.failures().getFirst().logLine();
+        assertTrue(problem.contains("renamed to broken.yml.unconverted"), problem);
         assertTrue(problem.contains("rename it back"), problem);
     }
 
@@ -172,7 +173,7 @@ class AreaFileLoaderTest {
         AreaFileLoader.Outcome second = AreaFileLoader.load(dataFolder.toFile(), NOW.plusMinutes(1));
 
         assertTrue(second.backup().isEmpty());
-        assertEquals(List.of(), second.problems());
+        assertEquals(List.of(), second.failures());
         assertEquals(1, backups().size());
     }
 
@@ -200,17 +201,32 @@ class AreaFileLoaderTest {
         assertEquals(List.of("edoras"), loadedNames(outcome));
         assertEquals(List.of(), backups());
         assertTrue(Files.exists(invalid));
-        assertEquals(1, outcome.problems().size());
+        assertEquals(1, outcome.failures().size());
     }
 
     @Test
-    void ignoresFilesThatAreNotYml() throws IOException {
+    void loadsOnlyYmlFilesAndReportsThoseSetAsideEarlierWithoutCountingThem() throws IOException {
         area("edoras", MINIMESSAGE);
         Files.writeString(dataFolder.resolve("world/old.yml.unconverted"), BROKEN_MARKUP);
 
         AreaFileLoader.Outcome outcome = load();
 
         assertEquals(List.of("edoras"), loadedNames(outcome));
+        assertEquals(1, outcome.areaFileCount());
+        LoadProblem waiting = outcome.unconverted().getFirst();
+        assertEquals("world/old.yml.unconverted", waiting.file());
+        assertTrue(waiting.fix().orElseThrow().contains("rename it back to old.yml"), waiting.logLine());
         assertEquals(List.of(), backups());
+    }
+
+    @Test
+    void countsAFileSetAsideByThisLoadButDoesNotReportItAsWaiting() throws IOException {
+        area("edoras", LEGACY);
+        area("broken", BROKEN_MARKUP);
+
+        AreaFileLoader.Outcome outcome = load();
+
+        assertEquals(2, outcome.areaFileCount());
+        assertEquals(List.of(), outcome.unconverted());
     }
 }

@@ -118,7 +118,10 @@ class AreaStoreTest {
 
     @Test
     void reloadLogsTheBackupAndEachLoadProblem() {
-        files.reportOnNextLoad(new File("Guidebook-legacy-backup"), List.of("Couldn't read a", "Couldn't read b"));
+        files.reportOnNextLoad(
+                Optional.of(new File("Guidebook-legacy-backup")),
+                List.of(new LoadProblem("world/a.yml", "isn't valid YAML", "Bad YAML.", Optional.of("fix it."))),
+                List.of(new LoadProblem("world/b.yml", "couldn't be written back", "Not written.", Optional.empty())));
 
         store.reload();
 
@@ -126,7 +129,63 @@ class AreaStoreTest {
                 List.of("Backed up the Guidebook folder to Guidebook-legacy-backup before converting Guidebook areas"
                         + " from Legacy markup to MiniMessage."),
                 messagesAt(Level.INFO));
-        assertEquals(List.of("Couldn't read a", "Couldn't read b"), messagesAt(Level.SEVERE));
+        assertEquals(
+                List.of("world/a.yml: Bad YAML. To fix: fix it.", "world/b.yml: Not written."),
+                messagesAt(Level.SEVERE));
+    }
+
+    @Test
+    void reloadCountsTheAreaFilesFoundTheAreasLoadedAndHowManyAreDisabled() throws IOException {
+        fileOf(titled("edoras", "Edoras", Shape.SPHERE, true));
+        fileOf(titled("minas", "Minas Tirith", Shape.SPHERE, false));
+        fileOf(titled("rohan", "Rohan", Shape.SPHERE, true));
+
+        ReloadSummary summary = store.reload();
+
+        assertEquals(new ReloadSummary(3, 3, 1, List.of(), List.of(), List.of()), summary);
+    }
+
+    @Test
+    void reloadSummarisesFailuresApartFromWarningsAboutAreasThatLoaded() throws IOException {
+        fileOf(sphereArea("edoras", 0));
+        LoadProblem waiting =
+                new LoadProblem("world/old.yml.unconverted", "fix by hand", "Set aside earlier.", Optional.empty());
+        files.leaveUnconverted(waiting);
+        LoadProblem failure = new LoadProblem("world/broken.yml", "isn't valid YAML", "Bad YAML.", Optional.empty());
+        LoadProblem warning = new LoadProblem(
+                "middle-earth/edoras.yml", "couldn't be written back", "Not written.", Optional.empty());
+        files.reportOnNextLoad(Optional.empty(), List.of(failure), List.of(warning));
+
+        ReloadSummary summary = store.reload();
+
+        assertEquals(new ReloadSummary(2, 1, 0, List.of(failure), List.of(warning), List.of(waiting)), summary);
+        assertFalse(summary.loadedAll());
+    }
+
+    @Test
+    void anAreaNameInTwoWorldsIsAFailureAndOnlyOneOfThemLoads() throws IOException {
+        fileOf(sphereArea("bree", 0));
+        fileOf(Area.create(
+                "bree", "world_nether", new WarpPoint(0, 64, 0, 0, 0), new AreaGeometry.Sphere(0, 64, 0, 5)));
+
+        ReloadSummary summary = store.reload();
+
+        assertEquals(
+                new ReloadSummary(
+                        2,
+                        1,
+                        0,
+                        List.of(new LoadProblem(
+                                "world_nether/bree.yml",
+                                "same name as middle-earth/bree.yml",
+                                "Another file, middle-earth/bree.yml, has the same Area name, and that one was"
+                                        + " loaded.",
+                                Optional.of("rename or delete one of them, then /guidebook reload."))),
+                        List.of(),
+                        List.of()),
+                summary);
+        assertEquals("middle-earth", store.find("bree").orElseThrow().worldName());
+        assertEquals(List.of(summary.failures().getFirst().logLine()), messagesAt(Level.SEVERE));
     }
 
     private static final AreaDetails NEW_DETAILS =

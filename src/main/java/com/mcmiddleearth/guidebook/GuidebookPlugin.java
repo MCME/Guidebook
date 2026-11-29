@@ -21,6 +21,7 @@ import com.mcmiddleearth.guidebook.area.AreaMarkers;
 import com.mcmiddleearth.guidebook.area.AreaStore;
 import com.mcmiddleearth.guidebook.command.GuidebookRootBrigadier;
 import com.mcmiddleearth.guidebook.events.GuidebookSendEvent;
+import com.mcmiddleearth.guidebook.text.ReloadReport;
 import com.mcmiddleearth.guidebook.webmap.NoWebMap;
 import com.mcmiddleearth.guidebook.webmap.WebMap;
 import com.mcmiddleearth.guidebook.webmap.dynmap.DynmapWebMap;
@@ -71,7 +72,7 @@ public class GuidebookPlugin extends JavaPlugin {
                 new AreaFolder(getDataFolder()),
                 webMap.layer(AreaMarkers.LAYER_ID, AreaMarkers.LAYER_LABEL, true),
                 getLogger());
-        areaStore.reload();
+        ReloadReport.forLog(areaStore.reload()).forEach(getLogger()::info);
 
         startWatchman();
 

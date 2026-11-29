@@ -17,3 +17,5 @@ Judgement calls for review. Formatting is Spotless's job; domain words are in [`
 - Name a module after the role it plays (Watchman, DisplaySwitchboard), checked against the glossary.
 - A new name differs clearly from every glossary term: no shared stem like Welcome/Welcoming, and no plural unless the
   class is a plain collection.
+- A number of things is named `<thing>Count` (`areaFileCount`), never a bare plural (`areaFiles`) or a word that reads
+  as a yes/no (`loaded`, `disabled`), which are left for collections and booleans.

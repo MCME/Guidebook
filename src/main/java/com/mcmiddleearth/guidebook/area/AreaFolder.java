@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -27,18 +28,22 @@ public final class AreaFolder implements AreaFiles {
     @Override
     public Loaded loadAll() {
         AreaFileLoader.Outcome outcome = AreaFileLoader.load(dataFolder, LocalDateTime.now());
-        List<Area> areas = new ArrayList<>();
-        List<String> problems = new ArrayList<>(outcome.problems());
+        List<AreaInFile> found = new ArrayList<>();
+        List<LoadProblem> failures = new ArrayList<>(outcome.failures());
         for (AreaFileLoader.LoadedArea loaded : outcome.areas()) {
             String areaName = loaded.name();
             switch (AreaFileFormat.read(areaName, loaded.config())) {
-                case AreaFileFormat.Read.Found(Area area) -> areas.add(area);
+                case AreaFileFormat.Read.Found(Area area) -> found.add(new AreaInFile(area, loaded.shown()));
                 case AreaFileFormat.Read.Unreadable(String why) ->
-                    problems.add(
-                            "Guidebook area " + areaName + " isn't loaded, because " + loaded.file() + " " + why + ".");
+                    failures.add(new LoadProblem(
+                            loaded.shown(),
+                            why,
+                            "This file " + why + ".",
+                            Optional.of("correct the file, then /guidebook reload.")));
             }
         }
-        return new Loaded(areas, outcome.backup(), problems);
+        return new Loaded(
+                found, outcome.areaFileCount(), outcome.backup(), failures, outcome.warnings(), outcome.unconverted());
     }
 
     @Override

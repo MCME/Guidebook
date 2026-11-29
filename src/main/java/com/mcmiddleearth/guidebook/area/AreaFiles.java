@@ -12,12 +12,32 @@ import java.util.Optional;
 public interface AreaFiles {
 
     /**
-     * Every Area the files hold. A file that can't be read is left out and reported as a problem instead.
-     *
-     * @param backup where the files were copied to before this load changed any of them, if it did
-     * @param problems one line per file that couldn't be loaded, to be logged
+     * An Area loaded from {@code file}, written as staff would find it among the files.
      */
-    record Loaded(List<Area> areas, Optional<File> backup, List<String> problems) {}
+    record AreaInFile(Area area, String file) {}
+
+    /**
+     * Every Area the files hold. A file that can't be read is left out and reported as a failure instead. Files are
+     * written as {@link LoadProblem#file} is.
+     *
+     * @param areaFileCount how many Area files were found, whether or not they loaded
+     * @param backup where the files were copied to before this load changed any of them, if it did
+     * @param failures each problem that kept Area files from loading; one can cover many files
+     * @param warnings each problem about an Area that did load
+     * @param unconverted files an earlier load set aside, waiting to be fixed by hand; not Area files, so not counted
+     */
+    record Loaded(
+            List<AreaInFile> found,
+            int areaFileCount,
+            Optional<File> backup,
+            List<LoadProblem> failures,
+            List<LoadProblem> warnings,
+            List<LoadProblem> unconverted) {
+
+        public List<Area> areas() {
+            return found.stream().map(AreaInFile::area).toList();
+        }
+    }
 
     Loaded loadAll();
 

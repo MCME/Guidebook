@@ -36,6 +36,10 @@ see the GitHub history.
   one you enter.
 - `/guidebook reload` no longer undoes `/guidebook on` and `off` used since the server started.
 - Guidebook no longer writes `config.yml`, so an edit to it is never undone when the server stops.
+- `/guidebook reload` says how many Area files it loaded and how many Areas are Disabled, with a
+  short line for each file it couldn't load (hover for the full reason), instead of always saying
+  every Area was reloaded. Startup logs the same count. Two Area files with the same name in
+  different world folders are reported, and only one of them is loaded.
 - `GuidebookSendEvent` isn't fired for Opted out players.
 - Every Area is drawn on the Web map, including one whose world the server hasn't loaded. Guidebook no
   longer waits for Multiverse-Core to start, and no longer logs those Areas as left off the Web map.

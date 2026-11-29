@@ -21,19 +21,24 @@ public final class InMemoryAreaFiles implements AreaFiles {
     private boolean failNextWrite;
     private boolean failNextDelete;
     private Optional<File> nextBackup = Optional.empty();
-    private List<String> nextProblems = List.of();
+    private List<LoadProblem> nextFailures = List.of();
+    private List<LoadProblem> nextWarnings = List.of();
+    private final List<LoadProblem> unconverted = new ArrayList<>();
 
     @Override
     public Loaded loadAll() {
-        List<Area> areas = new ArrayList<>();
+        List<AreaInFile> found = new ArrayList<>();
         files.forEach((key, contents) -> {
             if (AreaFileFormat.read(key.name(), contents) instanceof AreaFileFormat.Read.Found(Area area)) {
-                areas.add(area);
+                found.add(new AreaInFile(area, key.world() + "/" + key.name() + ".yml"));
             }
         });
-        Loaded loaded = new Loaded(areas, nextBackup, nextProblems);
+        // Each failure stands for one more Area file that was found but couldn't be loaded
+        Loaded loaded = new Loaded(
+                found, files.size() + nextFailures.size(), nextBackup, nextFailures, nextWarnings, unconverted);
         nextBackup = Optional.empty();
-        nextProblems = List.of();
+        nextFailures = List.of();
+        nextWarnings = List.of();
         return loaded;
     }
 
@@ -70,9 +75,18 @@ public final class InMemoryAreaFiles implements AreaFiles {
         failNextDelete = true;
     }
 
-    /** Makes the next load report a backup and problems, as a load converting Legacy markup can. */
-    void reportOnNextLoad(File backup, List<String> problems) {
-        nextBackup = Optional.of(backup);
-        nextProblems = List.copyOf(problems);
+    /**
+     * Makes the next load report a backup, Area files that couldn't be loaded (one per failure, besides the files
+     * held), and warnings about Areas that did, as a load converting Legacy markup can.
+     */
+    void reportOnNextLoad(Optional<File> backup, List<LoadProblem> failures, List<LoadProblem> warnings) {
+        nextBackup = backup;
+        nextFailures = List.copyOf(failures);
+        nextWarnings = List.copyOf(warnings);
+    }
+
+    /** Makes every load report {@code file} as set aside by an earlier load, waiting to be fixed by hand. */
+    void leaveUnconverted(LoadProblem file) {
+        unconverted.add(file);
     }
 }

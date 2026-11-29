@@ -2,8 +2,10 @@ package com.mcmiddleearth.guidebook.area;
 
 import com.mcmiddleearth.guidebook.webmap.MarkerLayer;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -44,19 +46,44 @@ public final class AreaStore {
         this.logger = logger;
     }
 
-    /** Replaces every Area with what the files hold, and draws the Web map again from scratch. */
-    public void reload() {
+    /**
+     * Replaces every Area with what the files hold, and draws the Web map again from scratch. Each problem is logged.
+     */
+    public ReloadSummary reload() {
         areas.clear();
         AreaFiles.Loaded loaded = files.loadAll();
 
         loaded.backup()
                 .ifPresent(backup -> logger.info("Backed up the Guidebook folder to " + backup
                         + " before converting Guidebook areas from Legacy markup to MiniMessage."));
-        loaded.problems().forEach(logger::severe);
-        loaded.areas().forEach(area -> areas.put(area.name(), area));
+        List<LoadProblem> failures = new ArrayList<>(loaded.failures());
+        // Areas are named by the files' names, so two files of one name can only be in different folders. Sorted, so
+        // which of them loads doesn't depend on the order the files were found
+        Map<String, String> fileOfName = new HashMap<>();
+        loaded.found().stream()
+                .sorted(Comparator.comparing(AreaFiles.AreaInFile::file))
+                .forEach(found -> {
+                    String name = found.area().name();
+                    String first = fileOfName.putIfAbsent(name, found.file());
+                    if (first == null) {
+                        areas.put(name, found.area());
+                    } else {
+                        failures.add(new LoadProblem(
+                                found.file(),
+                                "same name as " + first,
+                                "Another file, " + first + ", has the same Area name, and that one was loaded.",
+                                Optional.of("rename or delete one of them, then /guidebook reload.")));
+                    }
+                });
+        failures.forEach(problem -> logger.severe(problem.logLine()));
+        loaded.warnings().forEach(problem -> logger.severe(problem.logLine()));
 
         webMapLayer.clear();
         drawAreas();
+        int disabledCount =
+                (int) areas.values().stream().filter(area -> !area.isEnabled()).count();
+        return new ReloadSummary(
+                loaded.areaFileCount(), areas.size(), disabledCount, failures, loaded.warnings(), loaded.unconverted());
     }
 
     /**
