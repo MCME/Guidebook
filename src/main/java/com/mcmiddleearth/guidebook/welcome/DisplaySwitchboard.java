@@ -19,6 +19,9 @@ public final class DisplaySwitchboard implements Display, DisplayRegistry {
     /** The name of the Chat display, Guidebook's own, which is always registered. */
     public static final String CHAT = "chat";
 
+    /** The config.yml key naming the server's Display. */
+    public static final String CONFIG_KEY = "display";
+
     // A Display failing with a LinkageError most likely comes from a jar built for another Guidebook, such as one
     // updated without the other
     static final String MISMATCH =

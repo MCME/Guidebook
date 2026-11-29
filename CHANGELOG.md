@@ -6,6 +6,13 @@ see the GitHub history.
 
 ## [2.1.0] - 2026-11-24
 
+### Upgrading from 2.0.1
+
+- After upgrading, choose a Display with `display` in `config.yml` and restart.
+- On its first start, Guidebook moves the Opted out players from `excludedPlayers` in `config.yml`
+  to `opted-out.yml`, and adds `display` to `config.yml` with a comment explaining it. Going back
+  to 2.0.1 starts it with nobody Opted out.
+
 ### Added
 
 - `display` in `config.yml` chooses how Welcomes are shown. `chat` (the default) is the Title then
@@ -28,6 +35,7 @@ see the GitHub history.
 - `/guidebook on` Welcomes you to the Areas you're standing in, instead of waiting for the next
   one you enter.
 - `/guidebook reload` no longer undoes `/guidebook on` and `off` used since the server started.
+- Guidebook no longer writes `config.yml`, so an edit to it is never undone when the server stops.
 - `GuidebookSendEvent` isn't fired for Opted out players.
 - Every Area is drawn on the Web map, including one whose world the server hasn't loaded. Guidebook no
   longer waits for Multiverse-Core to start, and no longer logs those Areas as left off the Web map.

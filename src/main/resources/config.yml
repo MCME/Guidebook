@@ -1,0 +1,4 @@
+# How Welcomes are shown to players. Restart the server after changing it.
+#   chat: the Title and Subtitle on screen, then the Description in chat
+#   typewriter: typed into a box over the chat, if the Typewriter display is installed
+display: chat

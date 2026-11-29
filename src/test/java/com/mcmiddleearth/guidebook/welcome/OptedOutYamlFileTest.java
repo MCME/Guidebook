@@ -2,6 +2,7 @@ package com.mcmiddleearth.guidebook.welcome;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -66,6 +67,14 @@ class OptedOutYamlFileTest {
         assertEquals(1, logged.size());
         assertEquals(Level.SEVERE, logged.getFirst().getLevel());
         assertNotNull(logged.getFirst().getThrown());
+    }
+
+    @Test
+    void aWriteThatCantBeDoneThrowsForItsCallerAndLogsNothing() throws IOException {
+        Files.createDirectory(dataFolder.resolve("opted-out.yml"));
+
+        assertThrows(IOException.class, () -> file().write(Set.of(UUID.randomUUID())));
+        assertEquals(List.of(), logged);
     }
 
     private Logger recordingLogger() {

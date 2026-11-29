@@ -26,14 +26,19 @@ import com.mcmiddleearth.guidebook.webmap.WebMap;
 import com.mcmiddleearth.guidebook.webmap.dynmap.DynmapWebMap;
 import com.mcmiddleearth.guidebook.welcome.ChatDisplay;
 import com.mcmiddleearth.guidebook.welcome.ChosenDisplayNotice;
+import com.mcmiddleearth.guidebook.welcome.ConfigUpgrade;
 import com.mcmiddleearth.guidebook.welcome.DisplayRegistry;
 import com.mcmiddleearth.guidebook.welcome.DisplaySwitchboard;
 import com.mcmiddleearth.guidebook.welcome.OptedOutYamlFile;
 import com.mcmiddleearth.guidebook.welcome.Watchman;
 import com.mcmiddleearth.guidebook.welcome.WatchmanListener;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
 import java.time.InstantSource;
+import java.util.Objects;
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -44,8 +49,6 @@ public class GuidebookPlugin extends JavaPlugin {
 
     private static final long INITIAL_DELAY_TICKS = 0L;
     private static final long INTERVAL_TICKS = 20L;
-
-    private static final String DISPLAY_KEY = "display";
 
     private static GuidebookPlugin pluginInstance;
 
@@ -106,6 +109,13 @@ public class GuidebookPlugin extends JavaPlugin {
         return watchman;
     }
 
+    /** config.yml as it is in Guidebook's jar. */
+    private YamlConfiguration shippedConfig() {
+        return YamlConfiguration.loadConfiguration(new InputStreamReader(
+                Objects.requireNonNull(getResource("config.yml"), "config.yml is missing from Guidebook's jar"),
+                StandardCharsets.UTF_8));
+    }
+
     private void useWebMap() {
         if (getServer().getPluginManager().isPluginEnabled("dynmap")) {
             webMap = DynmapWebMap.create();
@@ -116,8 +126,15 @@ public class GuidebookPlugin extends JavaPlugin {
     }
 
     private void startWatchman() {
+        OptedOutYamlFile optedOutFile = new OptedOutYamlFile(getDataFolder(), getLogger());
+        // Before config.yml is first read, since Bukkit keeps what it read then
+        saveDefaultConfig();
+        ConfigUpgrade.run(getDataFolder(), optedOutFile, shippedConfig(), getLogger());
+
         displaySwitchboard = new DisplaySwitchboard(
-                getConfig().getString(DISPLAY_KEY, DisplaySwitchboard.CHAT), new ChatDisplay(this), getLogger());
+                getConfig().getString(DisplaySwitchboard.CONFIG_KEY, DisplaySwitchboard.CHAT),
+                new ChatDisplay(this),
+                getLogger());
         // Bukkit drops it when Guidebook disables
         getServer()
                 .getServicesManager()
@@ -132,7 +149,7 @@ public class GuidebookPlugin extends JavaPlugin {
                 },
                 InstantSource.system(),
                 (ticks, task) -> getServer().getScheduler().runTaskLater(this, task, ticks),
-                new OptedOutYamlFile(getDataFolder(), getLogger()));
+                optedOutFile);
 
         getServer().getPluginManager().registerEvents(new WatchmanListener(watchman), this);
         getServer().getPluginManager().registerEvents(new ChosenDisplayNotice(displaySwitchboard, this), this);

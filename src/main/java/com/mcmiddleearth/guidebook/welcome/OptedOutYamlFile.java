@@ -3,6 +3,7 @@ package com.mcmiddleearth.guidebook.welcome;
 import java.io.File;
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -25,14 +26,18 @@ public final class OptedOutYamlFile implements OptedOutFile {
 
     @Override
     public Set<UUID> load() {
-        YamlConfiguration yaml = YamlConfiguration.loadConfiguration(file);
+        return players(YamlConfiguration.loadConfiguration(file).getStringList(PLAYERS_KEY), file, logger);
+    }
+
+    /** The players {@code ids} name. An id that isn't a UUID is logged as found in {@code source}, and skipped. */
+    static Set<UUID> players(List<String> ids, File source, Logger logger) {
         Set<UUID> players = new HashSet<>();
-        for (String id : yaml.getStringList(PLAYERS_KEY)) {
+        for (String id : ids) {
             try {
                 players.add(UUID.fromString(id));
             } catch (IllegalArgumentException ex) {
                 // One bad line, say from a hand edit, mustn't stop Guidebook enabling
-                logger.warning("Skipped \"" + id + "\" in " + file + ", which isn't a player's UUID.");
+                logger.warning("Skipped \"" + id + "\" in " + source + ", which isn't a player's UUID.");
             }
         }
         return players;
@@ -40,12 +45,22 @@ public final class OptedOutYamlFile implements OptedOutFile {
 
     @Override
     public void save(Set<UUID> players) {
-        YamlConfiguration yaml = new YamlConfiguration();
-        yaml.set(PLAYERS_KEY, players.stream().map(UUID::toString).sorted().toList());
         try {
-            yaml.save(file);
+            write(players);
         } catch (IOException ex) {
             logger.log(Level.SEVERE, "Couldn't save the Opted out players to " + file, ex);
         }
+    }
+
+    /** Where the Opted out players are kept. */
+    File file() {
+        return file;
+    }
+
+    /** Like {@link #save}, but a failure is thrown, for a caller that must act on it. */
+    void write(Set<UUID> players) throws IOException {
+        YamlConfiguration yaml = new YamlConfiguration();
+        yaml.set(PLAYERS_KEY, players.stream().map(UUID::toString).sorted().toList());
+        yaml.save(file);
     }
 }
