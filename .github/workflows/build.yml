@@ -70,7 +70,9 @@ jobs:
       - name: Read versions from the Typewriter display's jar
         id: typewriter
         run: |
-          version=$(unzip -p typewriter-display/build/libs/typewriter-display-*.jar extension.json | jq -r .extension.version)
+          # Named from the extension.json that went into the jar, not globbed, so another jar in build/libs
+          # (a sources jar, say) can't break this step
+          version=$(jq -r .extension.version typewriter-display/build/resources/main/extension.json)
           jar="typewriter-display/build/libs/typewriter-display-$version.jar"
           if [ ! -f "$jar" ]; then
             echo "::error::$jar was not built (extension.json says version '$version')"
