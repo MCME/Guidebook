@@ -145,6 +145,8 @@ class WatchmanTest {
         due.forEach(task -> task.task().run());
     }
 
+    final RecordingOptedOutFile optedOutFile = new RecordingOptedOutFile(Set.of());
+
     final Watchman watchman = new Watchman(
             recording,
             (player, areaName) -> {
@@ -153,7 +155,7 @@ class WatchmanTest {
             },
             () -> now,
             (ticks, task) -> later.add(new Task(ticks, task)),
-            Set.of());
+            optedOutFile);
 
     @Test
     void aPlayerWalkingIntoAnAreaIsWelcomed() {
@@ -227,6 +229,53 @@ class WatchmanTest {
 
         assertEquals(List.of(), shown);
         assertEquals(List.of(), fired);
+    }
+
+    @Test
+    void optingOutSavesTheOptedOutPlayersWithThePlayerAmongThem() {
+        UUID player = UUID.randomUUID();
+
+        watchman.optOut(player);
+
+        assertEquals(List.of(Set.of(player)), optedOutFile.saves);
+    }
+
+    @Test
+    void optingBackInSavesTheOptedOutPlayersWithoutThePlayer() {
+        UUID player = UUID.randomUUID();
+        watchman.optOut(player);
+
+        watchman.optIn(player);
+
+        assertEquals(List.of(Set.of(player), Set.of()), optedOutFile.saves);
+    }
+
+    @Test
+    void aPlayerSavedAsOptedOutIsNotWelcomedAfterARestart() {
+        TestPlayer player = new TestPlayer(-50);
+        Watchman restarted = new Watchman(
+                recording,
+                (p, areaName) -> false,
+                () -> now,
+                (ticks, task) -> later.add(new Task(ticks, task)),
+                new RecordingOptedOutFile(Set.of(player.id)));
+
+        player.x = 50;
+        restarted.tick(List.of(bree), List.of(player.player));
+
+        assertEquals(List.of(), shown);
+    }
+
+    @Test
+    void optingOutOrInAgainSavesNothing() {
+        UUID out = UUID.randomUUID();
+        UUID in = UUID.randomUUID();
+        watchman.optOut(out);
+
+        watchman.optOut(out);
+        watchman.optIn(in);
+
+        assertEquals(List.of(Set.of(out)), optedOutFile.saves);
     }
 
     @Test

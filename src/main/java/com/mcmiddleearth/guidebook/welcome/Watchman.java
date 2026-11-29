@@ -34,6 +34,7 @@ public final class Watchman {
     private final Veto veto;
     private final InstantSource clock;
     private final Later later;
+    private final OptedOutFile optedOutFile;
     private final Set<UUID> optedOut = new HashSet<>();
 
     // Keyed by the Area object, so a renamed Area keeps its players and a reloaded one starts afresh
@@ -57,14 +58,15 @@ public final class Watchman {
      * @param veto fires {@link com.mcmiddleearth.guidebook.events.GuidebookSendEvent}, so other plugins can cancel a
      *     Welcome
      * @param later runs a task some ticks from now, on the main thread
-     * @param optedOut the players who are Opted out to start with
+     * @param optedOutFile keeps the Opted out players, saved each time they change
      */
-    public Watchman(Display display, Veto veto, InstantSource clock, Later later, Collection<UUID> optedOut) {
+    public Watchman(Display display, Veto veto, InstantSource clock, Later later, OptedOutFile optedOutFile) {
         this.display = display;
         this.veto = veto;
         this.clock = clock;
         this.later = later;
-        this.optedOut.addAll(optedOut);
+        this.optedOutFile = optedOutFile;
+        this.optedOut.addAll(optedOutFile.load());
     }
 
     /** Asks other plugins whether a player may be Welcomed to an Area. */
@@ -83,22 +85,21 @@ public final class Watchman {
     }
 
     public void optOut(UUID playerId) {
-        optedOut.add(playerId);
+        if (optedOut.add(playerId)) {
+            optedOutFile.save(Set.copyOf(optedOut));
+        }
     }
 
     /** Opts a player back in. The Areas they're standing in count as entered again, so they get those Welcomes now. */
     public void optIn(UUID playerId) {
-        optedOut.remove(playerId);
+        if (optedOut.remove(playerId)) {
+            optedOutFile.save(Set.copyOf(optedOut));
+        }
         inside.values().forEach(players -> players.remove(playerId));
     }
 
     private boolean isOptedOut(UUID playerId) {
         return optedOut.contains(playerId);
-    }
-
-    /** The players who are Opted out now, to save. */
-    public Set<UUID> optedOut() {
-        return Set.copyOf(optedOut);
     }
 
     /**

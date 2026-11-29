@@ -56,6 +56,10 @@ see the GitHub history.
   Enabled. Before, they were all reset, and a Disabled Area became Enabled.
 - An Area file that names no world is reported in the server log when loading, instead of loading
   an Area that broke Welcomes and the Web map.
+- `/guidebook on` and `off` are saved straight away, so they survive a server crash. Before, they
+  were only saved when the server stopped.
+- A malformed player UUID among the Opted out players is skipped and reported in the server log.
+  Before, it stopped Guidebook enabling.
 
 ## [2.0.1] - 2026-10-20
 

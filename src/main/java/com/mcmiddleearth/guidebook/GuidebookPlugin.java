@@ -28,12 +28,11 @@ import com.mcmiddleearth.guidebook.welcome.ChatDisplay;
 import com.mcmiddleearth.guidebook.welcome.ChosenDisplayNotice;
 import com.mcmiddleearth.guidebook.welcome.DisplayRegistry;
 import com.mcmiddleearth.guidebook.welcome.DisplaySwitchboard;
+import com.mcmiddleearth.guidebook.welcome.OptedOutYamlFile;
 import com.mcmiddleearth.guidebook.welcome.Watchman;
 import com.mcmiddleearth.guidebook.welcome.WatchmanListener;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.time.InstantSource;
-import java.util.List;
-import java.util.UUID;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -47,7 +46,6 @@ public class GuidebookPlugin extends JavaPlugin {
     private static final long INTERVAL_TICKS = 20L;
 
     private static final String DISPLAY_KEY = "display";
-    private static final String OPTED_OUT_KEY = "excludedPlayers";
 
     private static GuidebookPlugin pluginInstance;
 
@@ -86,14 +84,6 @@ public class GuidebookPlugin extends JavaPlugin {
     public void onDisable() {
         if (watchman != null) {
             watchman.close();
-            getConfig()
-                    .set(
-                            OPTED_OUT_KEY,
-                            watchman.optedOut().stream()
-                                    .map(UUID::toString)
-                                    .sorted()
-                                    .toList());
-            saveConfig();
         }
         webMap.close();
     }
@@ -126,9 +116,6 @@ public class GuidebookPlugin extends JavaPlugin {
     }
 
     private void startWatchman() {
-        // Written to config.yml on the next save, so staff can see where to choose another Display
-        getConfig().addDefault(DISPLAY_KEY, DisplaySwitchboard.CHAT);
-        getConfig().options().copyDefaults(true);
         displaySwitchboard = new DisplaySwitchboard(
                 getConfig().getString(DISPLAY_KEY, DisplaySwitchboard.CHAT), new ChatDisplay(this), getLogger());
         // Bukkit drops it when Guidebook disables
@@ -136,9 +123,6 @@ public class GuidebookPlugin extends JavaPlugin {
                 .getServicesManager()
                 .register(DisplayRegistry.class, displaySwitchboard, this, ServicePriority.Normal);
 
-        List<UUID> optedOut = getConfig().getStringList(OPTED_OUT_KEY).stream()
-                .map(UUID::fromString)
-                .toList();
         watchman = new Watchman(
                 displaySwitchboard,
                 (player, areaName) -> {
@@ -148,7 +132,7 @@ public class GuidebookPlugin extends JavaPlugin {
                 },
                 InstantSource.system(),
                 (ticks, task) -> getServer().getScheduler().runTaskLater(this, task, ticks),
-                optedOut);
+                new OptedOutYamlFile(getDataFolder(), getLogger()));
 
         getServer().getPluginManager().registerEvents(new WatchmanListener(watchman), this);
         getServer().getPluginManager().registerEvents(new ChosenDisplayNotice(displaySwitchboard, this), this);
