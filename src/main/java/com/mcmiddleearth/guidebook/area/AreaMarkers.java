@@ -7,8 +7,10 @@ import com.mcmiddleearth.guidebook.webmap.MarkerStyle;
 import com.mcmiddleearth.guidebook.webmap.Outline;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 
 /** Turns an Area into its Area marker on the Web map. */
@@ -39,18 +41,35 @@ public final class AreaMarkers {
     private AreaMarkers() {}
 
     /**
+     * @param drawn every Area drawn on the Web map. An Area holding another is drawn unfilled, so the one inside can
+     *     still be clicked
+     * @return each Area's Area marker, in order
+     */
+    public static List<Marker> toMarkers(Collection<Area> drawn) {
+        // Each Area is checked against every other, so its footprint is worked out once, not once per check
+        Map<Area, Footprint> footprints = footprints(drawn);
+        return drawn.stream()
+                .map(area -> toMarker(area, holdsAnother(area, footprints)))
+                .toList();
+    }
+
+    /**
      * @param drawn every Area drawn on the Web map, which may include {@code area}. An Area holding another is drawn
      *     unfilled, so the one inside can still be clicked
      * @return the Area's Area marker
      */
     public static Marker toMarker(Area area, Collection<Area> drawn) {
+        return toMarker(area, holdsAnother(area, footprints(drawn)));
+    }
+
+    private static Marker toMarker(Area area, boolean holdsAnother) {
         return new Marker(
                 id(area.name()),
                 area.worldName(),
                 label(area),
                 popup(area),
                 outline(area.geometry()),
-                style(area, holdsAnother(area, drawn)));
+                style(area, holdsAnother));
     }
 
     private static String label(Area area) {
@@ -115,20 +134,26 @@ public final class AreaMarkers {
         return area.isEnabled() ? ENABLED_STYLE : DISABLED_STYLE;
     }
 
+    private static Map<Area, Footprint> footprints(Collection<Area> areas) {
+        Map<Area, Footprint> footprints = new IdentityHashMap<>();
+        areas.forEach(area -> footprints.put(area, Footprint.of(area.geometry())));
+        return footprints;
+    }
+
     /**
      * Whether another Area's footprint box lies within this Area's. Boxes are looser than Shapes, so a circle or prism
      * can count as holding an Area just outside it, which only costs it its fill.
      */
-    private static boolean holdsAnother(Area area, Collection<Area> drawn) {
+    private static boolean holdsAnother(Area area, Map<Area, Footprint> drawn) {
         Footprint footprint = Footprint.of(area.geometry());
-        return drawn.stream()
-                .filter(other -> other.worldName().equals(area.worldName()))
-                .filter(other -> other != area)
+        return drawn.entrySet().stream()
+                .filter(other -> other.getKey().worldName().equals(area.worldName()))
+                .filter(other -> other.getKey() != area)
                 .anyMatch(other -> {
-                    Footprint inner = Footprint.of(other.geometry());
+                    Footprint inner = other.getValue();
                     // Of two Areas with the same box, one is left filled so it can be clicked anywhere inside
                     return footprint.equals(inner)
-                            ? area.name().compareToIgnoreCase(other.name()) < 0
+                            ? area.name().compareToIgnoreCase(other.getKey().name()) < 0
                             : footprint.holds(inner);
                 });
     }

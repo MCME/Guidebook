@@ -249,7 +249,8 @@ public final class AreaStore {
             return new ChangeOutcome.NotWritten(ex);
         }
 
-        drawAreas();
+        // Details don't change which Area holds which, so the others are drawn as they were
+        drawArea(area);
         return new ChangeOutcome.Done();
     }
 
@@ -364,8 +365,11 @@ public final class AreaStore {
      * Draws every Area again, since a change to one can change whether another holds an Area and so is drawn unfilled.
      */
     private void drawAreas() {
-        List<Area> all = List.copyOf(areas.values());
-        all.forEach(area -> webMapLayer.put(AreaMarkers.toMarker(area, all)));
+        AreaMarkers.toMarkers(areas.values()).forEach(webMapLayer::put);
+    }
+
+    private void drawArea(Area area) {
+        webMapLayer.put(AreaMarkers.toMarker(area, areas.values()));
     }
 
     private void eraseArea(String areaName) {

@@ -218,6 +218,21 @@ class AreaStoreTest {
         assertTrue(fillOf("tower") > 0);
     }
 
+    // An edit can't change which Area holds which, so only the edited Area is redrawn
+    @Test
+    void anEditRedrawsOnlyTheEditedAreaWhichKeepsItsOutline() throws IOException {
+        fileOf(city());
+        fileOf(sphereArea("tower", 50));
+        store.reload();
+        layer.takePutIds();
+
+        store.edit(store.find("city").orElseThrow(), NEW_DETAILS);
+
+        assertEquals(List.of(AreaMarkers.id("city")), layer.takePutIds());
+        assertEquals(0, fillOf("city"));
+        assertTrue(fillOf("tower") > 0);
+    }
+
     @Test
     void reloadLogsTheBackupAndEachLoadProblem() {
         files.reportOnNextLoad(
