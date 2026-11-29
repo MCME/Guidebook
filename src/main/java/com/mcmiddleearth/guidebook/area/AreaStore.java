@@ -21,8 +21,9 @@ import java.util.regex.Pattern;
  *
  * <p>A change either reaches the Area's file or doesn't happen: if the file can't be written or deleted, the Area is
  * left as it was and the change returns {@link ChangeOutcome.NotWritten}, so players and the Web map never see an
- * Area its file doesn't hold. An Area stays the same object through every change, since the Watchman and open dialogs
- * hold it. A change to an Area deleted or reloaded since the caller found it returns {@link ChangeOutcome.Gone}.
+ * Area its file doesn't hold. An Area stays the same object through every change, a reload included, since the Watchman
+ * and open dialogs hold it. A change to an Area deleted since the caller found it, or dropped by a reload, returns
+ * {@link ChangeOutcome.Gone}.
  */
 public final class AreaStore {
 
@@ -47,9 +48,15 @@ public final class AreaStore {
     }
 
     /**
-     * Replaces every Area with what the files hold, and draws the Web map again from scratch. Each problem is logged.
+     * Makes the Areas what the files hold, and draws the Web map again from scratch. Each problem is logged.
+     *
+     * <p>An Area the store holds whose name a file still has keeps being the same object, taking what its file now
+     * holds, so players standing in it aren't Welcomed again. Names are paired exactly first, then ignoring case, and
+     * each held Area at most once; an Area paired ignoring case takes its file's spelling. A held Area no file was
+     * paired with is dropped.
      */
     public ReloadSummary reload() {
+        Map<String, Area> held = new HashMap<>(areas);
         areas.clear();
         AreaFiles.Loaded loaded = files.loadAll();
 
@@ -60,13 +67,14 @@ public final class AreaStore {
         // Areas are named by the files' names, so two files of one name can only be in different folders. Sorted, so
         // which of them loads doesn't depend on the order the files were found
         Map<String, String> fileOfName = new HashMap<>();
+        List<Area> loadedAreas = new ArrayList<>();
         loaded.found().stream()
                 .sorted(Comparator.comparing(AreaFiles.AreaInFile::file))
                 .forEach(found -> {
                     String name = found.area().name();
                     String first = fileOfName.putIfAbsent(name, found.file());
                     if (first == null) {
-                        areas.put(name, found.area());
+                        loadedAreas.add(found.area());
                     } else {
                         failures.add(new LoadProblem(
                                 found.file(),
@@ -75,6 +83,7 @@ public final class AreaStore {
                                 Optional.of("rename or delete one of them, then /guidebook reload.")));
                     }
                 });
+        holdLoadedAreas(held, loadedAreas);
         failures.forEach(problem -> logger.severe(problem.logLine()));
         loaded.warnings().forEach(problem -> logger.severe(problem.logLine()));
 
@@ -254,6 +263,36 @@ public final class AreaStore {
         return false;
     }
 
+    /** Holds each loaded Area, or the held Area it pairs with (see {@link #reload}) taking what the loaded one has. */
+    private void holdLoadedAreas(Map<String, Area> held, List<Area> loadedAreas) {
+        List<Area> unpaired = new ArrayList<>();
+        for (Area loadedArea : loadedAreas) {
+            Area exact = held.remove(loadedArea.name());
+            if (exact == null) {
+                unpaired.add(loadedArea);
+            } else {
+                hold(exact, loadedArea);
+            }
+        }
+        for (Area loadedArea : unpaired) {
+            Optional<Area> sameIgnoringCase = held.values().stream()
+                    .filter(area -> area.name().equalsIgnoreCase(loadedArea.name()))
+                    .min(Comparator.comparing(Area::name));
+            sameIgnoringCase.ifPresentOrElse(
+                    area -> {
+                        held.remove(area.name());
+                        hold(area, loadedArea);
+                    },
+                    () -> areas.put(loadedArea.name(), loadedArea));
+        }
+    }
+
+    /** Holds {@code area}, given everything {@code loadedArea} has. */
+    private void hold(Area area, Area loadedArea) {
+        area.takeFrom(loadedArea);
+        areas.put(area.name(), area);
+    }
+
     /** Gives the Area {@code name}, keeping it under that name in the store. */
     private void giveName(Area area, String name) {
         areas.remove(area.name());
@@ -262,8 +301,8 @@ public final class AreaStore {
     }
 
     /**
-     * Whether the Area is the one the store holds under its name. A rename keeps the same Area, so it stays current,
-     * but a delete or a reload drops it.
+     * Whether the Area is the one the store holds under its name, which it stays through every change that keeps it
+     * (see the class Javadoc).
      */
     private boolean isCurrent(Area area) {
         return areas.get(area.name()) == area;

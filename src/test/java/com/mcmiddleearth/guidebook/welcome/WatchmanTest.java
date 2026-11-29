@@ -10,6 +10,7 @@ import com.mcmiddleearth.guidebook.area.ChangeOutcome;
 import com.mcmiddleearth.guidebook.area.InMemoryAreaFiles;
 import com.mcmiddleearth.guidebook.area.RecordingMarkerLayer;
 import com.mcmiddleearth.guidebook.area.TestAreas;
+import java.io.IOException;
 import java.lang.reflect.Proxy;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -29,9 +30,11 @@ import org.junit.jupiter.api.Test;
 
 class WatchmanTest {
 
+    /** The Areas' files, which tests can change by hand, as staff can before a reload. */
+    final InMemoryAreaFiles files = new InMemoryAreaFiles();
+
     /** Holds every Area a test builds, so tests change Areas as a saved edit in the Edit dialog does. */
-    final AreaStore store =
-            new AreaStore(new InMemoryAreaFiles(), new RecordingMarkerLayer(), Logger.getAnonymousLogger());
+    final AreaStore store = new AreaStore(files, new RecordingMarkerLayer(), Logger.getAnonymousLogger());
 
     /** An Area filling x from {@code minX} to {@code maxX} at every height and depth the test players use. */
     Area area(String name, int minX, int maxX) {
@@ -368,11 +371,22 @@ class WatchmanTest {
         TestPlayer player = new TestPlayer(-50);
         moveTo(player, 50);
 
-        // Deleted, then made again under the same name by a reload
+        // Gone for a tick, as when deleted, so seen again it counts as a new Area, as one created under the old name is
         watchman.tick(List.of(), List.of(player.player));
         moveTo(player, 50);
 
         assertEquals(2, shown.size());
+    }
+
+    @Test
+    void renamingAnAreaWelcomesNobodyAgain() {
+        TestPlayer player = new TestPlayer(-50);
+        moveTo(player, 50);
+
+        assertEquals(new ChangeOutcome.Done(), store.rename(bree, "bree-land"));
+        moveTo(player, 50);
+
+        assertEquals(1, shown.size());
     }
 
     @Test
@@ -534,6 +548,85 @@ class WatchmanTest {
 
             watchman.close();
 
+            assertEquals(List.of(), player.bossBars);
+        }
+    }
+
+    @Nested
+    class AfterAReload {
+
+        final TestPlayer player = new TestPlayer(50);
+
+        @BeforeEach
+        void standInBreeWithItsBossBar() {
+            setTitle(bree, "Bree");
+            setShowBossBar(bree, true);
+            tickAll();
+            runLaterTasks();
+        }
+
+        /** Ticks over every Area the store holds, as the server does. */
+        void tickAll() {
+            watchman.tick(store.all(), List.of(player.player));
+        }
+
+        /** Writes Bree's file by hand as {@code geometry} and {@code details}, then reloads. */
+        void reloadBreeAs(AreaGeometry geometry, AreaDetails details) throws IOException {
+            files.write(TestAreas.area("bree", "middle-earth", geometry, details));
+            store.reload();
+        }
+
+        String bossBarText() {
+            assertEquals(1, player.bossBars.size(), "Boss bars shown");
+            return PlainTextComponentSerializer.plainText()
+                    .serialize(player.bossBars.getFirst().name());
+        }
+
+        @Test
+        void aPlayerInsideAnAreaItKeptStaysInsideWithTheirBossBarAndCooldown() {
+            store.reload();
+            tickAll();
+
+            assertEquals(1, shown.size());
+            assertEquals("Bree", bossBarText());
+
+            now = now.plusSeconds(30);
+            player.x = 200;
+            tickAll();
+            player.x = 50;
+            tickAll();
+
+            assertEquals(1, shown.size());
+        }
+
+        @Test
+        void aChangedTitleOrDescriptionWelcomesNobodyAgainAndRenamesTheBossBar() throws IOException {
+            AreaDetails d = bree.details();
+            reloadBreeAs(
+                    bree.geometry(),
+                    new AreaDetails(d.showTitle(), "Bree-land", d.subtitle(), true, "<guide>Elsewhere.", true));
+            tickAll();
+
+            assertEquals(1, shown.size());
+            assertEquals("Bree-land", bossBarText());
+        }
+
+        @Test
+        void aPlayerFarFromWhereItMovedTheAreaLeavesItWithoutAWelcome() throws IOException {
+            reloadBreeAs(new AreaGeometry.Cuboid(1000, 0, -100, 1100, 128, 100), bree.details());
+            tickAll();
+
+            assertEquals(1, shown.size());
+            assertEquals(List.of(), player.bossBars);
+        }
+
+        @Test
+        void aPlayerInsideAnAreaItRemovedLeavesIt() {
+            files.delete("middle-earth", "bree");
+            store.reload();
+            tickAll();
+
+            assertEquals(1, shown.size());
             assertEquals(List.of(), player.bossBars);
         }
     }

@@ -70,6 +70,9 @@ see the GitHub history.
   Enabled. Before, they were all reset, and a Disabled Area became Enabled.
 - An Area file that names no world is reported in the server log when loading, instead of loading
   an Area that broke Welcomes and the Web map.
+- `/guidebook reload` no longer Welcomes again the players standing in an Area its files still
+  hold, or restarts their cooldowns. A player now far from where the file moved the Area leaves
+  it. An Edit or Move dialog open across the reload still saves to the Area.
 - `/guidebook on` and `off` are saved straight away, so they survive a server crash. Before, they
   were only saved when the server stopped.
 - A malformed player UUID among the Opted out players is skipped and reported in the server log.

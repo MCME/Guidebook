@@ -57,19 +57,121 @@ class AreaStoreTest {
     }
 
     @Test
-    void reloadReplacesEveryAreaWithWhatTheFilesHoldAndRedrawsTheWebMap() throws IOException {
+    void reloadHoldsWhatTheFilesHoldAndRedrawsTheWebMap() throws IOException {
         fileOf(sphereArea("edoras", 0));
         fileOf(sphereArea("minas", 100));
         store.reload();
-        Area minasBefore = store.find("minas").orElseThrow();
 
         files.delete("middle-earth", "edoras");
         fileOf(sphereArea("rohan", 200));
         store.reload();
 
         assertEquals(Set.of("minas", "rohan"), names());
-        assertNotSame(minasBefore, store.find("minas").orElseThrow());
         assertEquals(Set.of(AreaMarkers.id("minas"), AreaMarkers.id("rohan")), layer.ids());
+    }
+
+    @Test
+    void reloadKeepsAnAreaStillInTheFilesAsTheSameAreaTakingWhatItsFileNowHolds() throws IOException {
+        fileOf(sphereArea("minas", 100));
+        store.reload();
+        Area minas = store.find("minas").orElseThrow();
+
+        files.delete("middle-earth", "minas");
+        Area edited = Area.create(
+                "minas", "old-world", new WarpPoint(7, 70, 7, 90, 10), new AreaGeometry.Cuboid(0, 0, 0, 20, 90, 20));
+        edited.setDetails(NEW_DETAILS);
+        fileOf(edited);
+        store.reload();
+
+        assertSame(minas, store.find("minas").orElseThrow());
+        assertEquals(NEW_DETAILS, minas.details());
+        assertEquals("old-world", minas.worldName());
+        assertEquals(new WarpPoint(7, 70, 7, 90, 10), minas.warpPoint());
+        assertEquals(new AreaGeometry.Cuboid(0, 0, 0, 20, 90, 20), minas.geometry());
+    }
+
+    @Test
+    void reloadKeepsAnAreaWhoseFileNameDiffersOnlyInCaseNamedWithTheFilesSpelling() throws IOException {
+        fileOf(sphereArea("Minas", 100));
+        store.reload();
+        Area minas = store.find("Minas").orElseThrow();
+
+        files.delete("middle-earth", "Minas");
+        fileOf(sphereArea("minas", 100));
+        store.reload();
+
+        assertSame(minas, store.find("minas").orElseThrow());
+        assertEquals("minas", minas.name());
+        assertEquals(Set.of("minas"), names());
+        assertEquals(Set.of(AreaMarkers.id("minas")), layer.ids());
+    }
+
+    @Test
+    void reloadPairsExactNamesFirstAndEachHeldAreaOnce() throws IOException {
+        fileOf(sphereArea("Minas", 100));
+        fileOf(sphereArea("minas", 300));
+        store.reload();
+        Area upper = store.find("Minas").orElseThrow();
+        Area lower = store.find("minas").orElseThrow();
+
+        store.reload();
+
+        assertSame(upper, store.find("Minas").orElseThrow());
+        assertSame(lower, store.find("minas").orElseThrow());
+        assertEquals(100, upper.warpPoint().x());
+        assertEquals(300, lower.warpPoint().x());
+    }
+
+    @Test
+    void aHeldAreaIsPairedIgnoringCaseWithOnlyOneFile() throws IOException {
+        fileOf(sphereArea("Minas", 100));
+        store.reload();
+        Area minas = store.find("Minas").orElseThrow();
+
+        files.delete("middle-earth", "Minas");
+        fileOf(sphereArea("minas", 100));
+        fileOf(sphereArea("MINAS", 300));
+        store.reload();
+
+        Area lower = store.find("minas").orElseThrow();
+        Area upper = store.find("MINAS").orElseThrow();
+        assertEquals(Set.of("minas", "MINAS"), names());
+        assertNotSame(lower, upper);
+        assertTrue(lower == minas || upper == minas);
+    }
+
+    @Test
+    void anAreaRenamedByHandInItsFileIsANewAreaAndTheOldOneIsGone() throws IOException {
+        fileOf(sphereArea("edoras", 0));
+        store.reload();
+        Area edoras = store.find("edoras").orElseThrow();
+
+        files.delete("middle-earth", "edoras");
+        fileOf(sphereArea("meduseld", 0));
+        store.reload();
+
+        assertNotSame(edoras, store.find("meduseld").orElseThrow());
+        assertEquals("edoras", edoras.name());
+        assertEquals(Set.of("meduseld"), names());
+        assertEquals(new ChangeOutcome.Gone(), store.edit(edoras, NEW_DETAILS));
+    }
+
+    @Test
+    void anAreaWhoseFileFailsToLoadIsDroppedByAReload() throws IOException {
+        fileOf(sphereArea("edoras", 0));
+        store.reload();
+        Area edoras = store.find("edoras").orElseThrow();
+
+        // Standing for a file that's now broken: its Area no longer loads, and the load reports why
+        files.delete("middle-earth", "edoras");
+        files.reportOnNextLoad(
+                Optional.empty(),
+                List.of(new LoadProblem("middle-earth/edoras.yml", "isn't valid YAML", "Bad YAML.", Optional.empty())),
+                List.of());
+        store.reload();
+
+        assertEquals(Set.of(), names());
+        assertEquals(new ChangeOutcome.Gone(), store.delete(edoras));
     }
 
     @Test
@@ -140,9 +242,11 @@ class AreaStoreTest {
         fileOf(titled("minas", "Minas Tirith", Shape.SPHERE, false));
         fileOf(titled("rohan", "Rohan", Shape.SPHERE, true));
 
-        ReloadSummary summary = store.reload();
+        ReloadSummary first = store.reload();
+        ReloadSummary again = store.reload();
 
-        assertEquals(new ReloadSummary(3, 3, 1, List.of(), List.of(), List.of()), summary);
+        assertEquals(new ReloadSummary(3, 3, 1, List.of(), List.of(), List.of()), first);
+        assertEquals(first, again);
     }
 
     @Test
@@ -233,12 +337,41 @@ class AreaStoreTest {
         assertEquals(markerBefore, layer.markerOf("edoras").orElseThrow());
     }
 
-    @Test
-    void anEditOfAnAreaReloadedMeanwhileIsGoneAndWritesNothing() throws IOException {
+    /** Edoras as found before a reload that dropped it; the store now holds a new Edoras, from a file put back. */
+    private Area edorasDroppedByAReload() throws IOException {
         fileOf(sphereArea("edoras", 0));
         store.reload();
-        Area stale = store.find("edoras").orElseThrow();
+        Area dropped = store.find("edoras").orElseThrow();
+        files.delete("middle-earth", "edoras");
         store.reload();
+        fileOf(sphereArea("edoras", 0));
+        store.reload();
+        return dropped;
+    }
+
+    @Test
+    void anEditMoveRenameOrDeleteOfAnAreaAReloadKeptIsDone() throws IOException {
+        fileOf(sphereArea("edoras", 0));
+        fileOf(sphereArea("minas", 100));
+        fileOf(sphereArea("rohan", 200));
+        fileOf(sphereArea("bree", 300));
+        store.reload();
+        Area edoras = store.find("edoras").orElseThrow();
+        Area minas = store.find("minas").orElseThrow();
+        Area rohan = store.find("rohan").orElseThrow();
+        Area bree = store.find("bree").orElseThrow();
+        store.reload();
+
+        assertEquals(new ChangeOutcome.Done(), store.edit(edoras, NEW_DETAILS));
+        assertEquals(new ChangeOutcome.Done(), store.move(minas, "middle-earth", MOVED_WARP_POINT, MOVED_TO));
+        assertEquals(new ChangeOutcome.Done(), store.rename(rohan, "meduseld"));
+        assertEquals(new ChangeOutcome.Done(), store.delete(bree));
+        assertEquals(Set.of("edoras", "minas", "meduseld"), names());
+    }
+
+    @Test
+    void anEditOfAnAreaDroppedByAReloadIsGoneAndWritesNothing() throws IOException {
+        Area stale = edorasDroppedByAReload();
 
         ChangeOutcome outcome = store.edit(stale, NEW_DETAILS);
 
@@ -392,11 +525,8 @@ class AreaStoreTest {
     }
 
     @Test
-    void aMoveOfAnAreaReloadedMeanwhileIsGoneAndWritesNothing() throws IOException {
-        fileOf(sphereArea("edoras", 0));
-        store.reload();
-        Area stale = store.find("edoras").orElseThrow();
-        store.reload();
+    void aMoveOfAnAreaDroppedByAReloadIsGoneAndWritesNothing() throws IOException {
+        Area stale = edorasDroppedByAReload();
 
         ChangeOutcome outcome = store.move(stale, "middle-earth", MOVED_WARP_POINT, MOVED_TO);
 
@@ -522,11 +652,8 @@ class AreaStoreTest {
     }
 
     @Test
-    void aRenameOfAnAreaReloadedMeanwhileIsGoneAndWritesNothing() throws IOException {
-        fileOf(sphereArea("edoras", 0));
-        store.reload();
-        Area stale = store.find("edoras").orElseThrow();
-        store.reload();
+    void aRenameOfAnAreaDroppedByAReloadIsGoneAndWritesNothing() throws IOException {
+        Area stale = edorasDroppedByAReload();
         Area current = store.find("edoras").orElseThrow();
 
         ChangeOutcome outcome = store.rename(stale, "meduseld");
@@ -589,11 +716,8 @@ class AreaStoreTest {
     }
 
     @Test
-    void aDeleteOfAnAreaReloadedMeanwhileIsGoneAndDeletesNoFile() throws IOException {
-        fileOf(sphereArea("edoras", 0));
-        store.reload();
-        Area stale = store.find("edoras").orElseThrow();
-        store.reload();
+    void aDeleteOfAnAreaDroppedByAReloadIsGoneAndDeletesNoFile() throws IOException {
+        Area stale = edorasDroppedByAReload();
 
         ChangeOutcome outcome = store.delete(stale);
 

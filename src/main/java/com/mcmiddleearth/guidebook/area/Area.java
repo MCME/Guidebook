@@ -118,4 +118,14 @@ public final class Area {
     void setName(String areaName) {
         this.areaName = areaName;
     }
+
+    /**
+     * Gives this Area everything {@code loadedArea} has: its name, details, world, Warp point and Shape. For a reload,
+     * which holds every Area again under its name afterwards.
+     */
+    void takeFrom(Area loadedArea) {
+        setName(loadedArea.name());
+        setDetails(loadedArea.details());
+        place(loadedArea.worldName(), loadedArea.warpPoint(), loadedArea.geometry());
+    }
 }

@@ -37,7 +37,8 @@ public final class Watchman {
     private final OptedOutFile optedOutFile;
     private final Set<UUID> optedOut = new HashSet<>();
 
-    // Keyed by the Area object, so a renamed Area keeps its players and a reloaded one starts afresh
+    // Keyed by the Area object, which the Area store keeps the same through every change that keeps the Area (see
+    // AreaStore), so the Area keeps its players
 
     /** The players inside each Area. */
     private final Map<Area, Set<UUID>> inside = new HashMap<>();
@@ -104,7 +105,7 @@ public final class Watchman {
 
     /**
      * Notices which players entered or left which Areas since the last tick. An Area that is Disabled or no longer
-     * among {@code areas} (deleted, or replaced by a reload) has been left by everyone, and is forgotten.
+     * among {@code areas} (deleted, or dropped by a reload) has been left by everyone, and is forgotten.
      */
     public void tick(Collection<Area> areas, Collection<? extends Player> players) {
         List<Area> enabled = areas.stream().filter(Area::isEnabled).toList();
