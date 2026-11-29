@@ -10,6 +10,9 @@ strokk-commands = "2.3.0"
 dynmap = "3.8"
 # The Typewriter build the Typewriter display is for, and runServer installs
 typewriter = "0.9.0-beta-177"
+# Not a version: the SHA-1 of that build's engine-paper jar. Typewriter's beta repository republishes every beta as
+# 0.9.0, so CI compares this with what's there to catch a newer beta (typewriter-display/README.md)
+typewriterEngineSha1 = "cce778c0443d258e08578f4a1f46f8df34765c8a"
 # The PacketEvents Typewriter needs on MC 26.2, which runServer installs
 packetevents = "2.14.0+spigot"
 

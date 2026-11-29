@@ -9,7 +9,8 @@ plugins {
 group = "com.mcmiddleearth"
 version = "2.1.0"
 
-// ./gradlew runServer -PwithoutTypewriter starts the test server without Typewriter or the Typewriter display
+// -PwithoutTypewriter leaves the Typewriter display out of the build (settings.gradle.kts), and runServer starts the
+// test server without Typewriter or the Typewriter display
 val withoutTypewriter = providers.gradleProperty("withoutTypewriter").isPresent
 
 // "26.2.build.129-stable" -> "26.2"

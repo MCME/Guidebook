@@ -36,9 +36,31 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      # build runs spotlessCheck too, so unformatted code fails here as well as in the pre-commit hook
+      # build runs spotlessCheck too, so unformatted code fails here as well as in the pre-commit hook. Guidebook's
+      # releases leave the Typewriter display out (settings.gradle.kts)
       - name: Build and test
-        run: ./gradlew build --no-daemon --stacktrace
+        run: ./gradlew build --no-daemon --stacktrace ${{ startsWith(github.ref, 'refs/tags/v') && '-PwithoutTypewriter' || '' }}
+
+      # Typewriter's beta repository republishes every beta as engine 0.9.0, so once a newer beta is out the
+      # Typewriter display would be built against it while naming the old one. After the build, so Guidebook's
+      # tests still report, and even when it failed, since a newer beta can break the display's build. Guidebook's
+      # releases leave the display out, so they skip this
+      - name: Check that Typewriter's engine is the build the Typewriter display names
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          catalog=gradle/libs.versions.toml
+          build=$(sed -n 's/^typewriter *= *"\(.*\)"/\1/p' "$catalog")
+          expected=$(sed -n 's/^typewriterEngineSha1 *= *"\(.*\)"/\1/p' "$catalog")
+          url=https://maven.typewritermc.com/beta/com/typewritermc/engine-paper/0.9.0/engine-paper-0.9.0.jar.sha1
+          if ! body=$(curl -fsS --retry 3 "$url"); then
+            echo "::error::couldn't read the engine's checksum from Typewriter's beta repository ($url)"
+            exit 1
+          fi
+          actual=$(printf '%s\n' "$body" | awk '{print $1; exit}')
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Typewriter has published a build newer than $build, so the Typewriter display can't be built for $build. Move it to the new build: see typewriter-display/README.md#a-new-typewriter-beta"
+            exit 1
+          fi
 
       # Read from the plugin.yml that went into the jar, so a version that failed to expand shows up
       # here instead of on a server
@@ -69,6 +91,7 @@ jobs:
       # plugin wrote, and the extension reads the lowest Guidebook version from its build.properties
       - name: Read versions from the Typewriter display's jar
         id: typewriter
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         run: |
           # Named from the extension.json that went into the jar, not globbed, so another jar in build/libs
           # (a sources jar, say) can't break this step
@@ -91,6 +114,7 @@ jobs:
           echo "jarname=$(basename "$jar" .jar)" >> "$GITHUB_OUTPUT"
 
       - name: Upload the Typewriter display's jar
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.typewriter.outputs.jarname }}
@@ -140,7 +164,8 @@ jobs:
         env:
           MCME_MAVEN_NAME: ${{ secrets.MCME_MAVEN_NAME }}
           MCME_MAVEN_SECRET: ${{ secrets.MCME_MAVEN_SECRET }}
-        run: ./gradlew publish --no-daemon --stacktrace
+        # Only Guidebook is published, so the Typewriter display is left out
+        run: ./gradlew publish --no-daemon --stacktrace -PwithoutTypewriter
 
       - name: GitHub release
         if: startsWith(github.ref, 'refs/tags/v')

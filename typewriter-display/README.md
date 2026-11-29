@@ -64,6 +64,29 @@ panel; there must be exactly one, or there's no telling whose settings apply.
 - Every Typewriter update needs a rebuilt extension.
 - A Page holds roughly 400 characters.
 
+## A new Typewriter beta
+
+Typewriter's beta repository has no per-build versions: it republishes every beta as engine
+`0.9.0`, and the old one is gone. So once a newer beta is out, nothing can build this extension
+for the old build any more. CI notices, because the engine's checksum no longer matches
+`typewriterEngineSha1`, and fails every build except Guidebook's own releases, which leave this
+extension out. To move to the new build:
+
+1. Set `typewriter` in [`libs.versions.toml`](../gradle/libs.versions.toml) to the new build:
+   its [tag](https://github.com/gabber235/Typewriter/tags) without the `v`, such as
+   `0.9.0-beta-178`.
+2. Set `typewriterEngineSha1` beside it to the new engine's checksum:
+   ```sh
+   curl -s https://maven.typewritermc.com/beta/com/typewritermc/engine-paper/0.9.0/engine-paper-0.9.0.jar.sha1
+   ```
+3. Build with `./gradlew build --refresh-dependencies`. Gradle keeps the engine it downloaded
+   first and never checks for a newer `0.9.0`, so without the flag you'd still be building against
+   the old one.
+4. Fix anything the new build broke, then run `./gradlew runServer`, which installs the new
+   Typewriter, and check that a Welcome appears in its box.
+5. Merge. Release when the server is ready to move to the new build too (see Releasing): the jar
+   only loads on the build it names.
+
 ## Releasing
 
 Set `version` in [`build.gradle.kts`](build.gradle.kts), date its section in
