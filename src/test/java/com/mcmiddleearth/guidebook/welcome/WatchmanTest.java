@@ -18,6 +18,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Logger;
 import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -456,6 +457,25 @@ class WatchmanTest {
             moveTo(player, 50);
 
             assertEquals("Bree-land", bossBarText());
+        }
+
+        // Paper sends every viewer the bar's name each time it's set, even when it's the same name
+        @Test
+        void isntRenamedWhileItsTitleStaysTheSame() {
+            moveTo(player, 50);
+            runLaterTasks();
+            List<Component> names = new ArrayList<>();
+            player.bossBars.getFirst().addListener(new BossBar.Listener() {
+                @Override
+                public void bossBarNameChanged(BossBar bar, Component oldName, Component newName) {
+                    names.add(newName);
+                }
+            });
+
+            moveTo(player, 50);
+            moveTo(player, 50);
+
+            assertEquals(List.of(), names);
         }
 
         @Test

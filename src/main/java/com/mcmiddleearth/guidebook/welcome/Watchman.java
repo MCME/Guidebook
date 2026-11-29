@@ -46,6 +46,9 @@ public final class Watchman {
 
     private final Map<Area, BossBar> bossBars = new HashMap<>();
 
+    /** The Title each Boss bar was last named after. Paper sends every viewer the name each time it's set. */
+    private final Map<Area, String> bossBarTitles = new HashMap<>();
+
     /** The players each Area's Boss bar is shown to. */
     private final Map<Area, Map<UUID, Player>> bossBarViewers = new HashMap<>();
 
@@ -193,6 +196,7 @@ public final class Watchman {
             if (!kept.contains(area)) {
                 hideBossBar(area);
                 bossBars.remove(area);
+                bossBarTitles.remove(area);
             }
         }
     }
@@ -201,7 +205,7 @@ public final class Watchman {
     private void updateBossBars() {
         bossBars.forEach((area, bar) -> {
             if (area.details().showBossBar()) {
-                bar.name(AreaText.render(area.details().title()));
+                nameBossBar(area, bar);
             } else {
                 hideBossBar(area);
             }
@@ -211,9 +215,17 @@ public final class Watchman {
     private void showBossBar(Area area, Player player) {
         BossBar bar = bossBars.computeIfAbsent(
                 area, a -> BossBar.bossBar(Component.empty(), 0, BossBar.Color.YELLOW, BossBar.Overlay.PROGRESS));
-        bar.name(AreaText.render(area.details().title()));
+        nameBossBar(area, bar);
         bossBarViewers.computeIfAbsent(area, a -> new HashMap<>()).put(player.getUniqueId(), player);
         player.showBossBar(bar);
+    }
+
+    /** Names the Boss bar after its Area's Title, unless it already is. */
+    private void nameBossBar(Area area, BossBar bar) {
+        String title = area.details().title();
+        if (!title.equals(bossBarTitles.put(area, title))) {
+            bar.name(AreaText.render(title));
+        }
     }
 
     private void hideBossBar(Area area, UUID playerId) {
