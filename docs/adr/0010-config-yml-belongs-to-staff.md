@@ -1,6 +1,6 @@
 # config.yml belongs to staff, and Guidebook keeps its own state in its own files
 
-Guidebook reads config.yml and never writes it: staff own it, and an edit they make while the server runs takes effect on the next restart. Guidebook ships a config.yml, copied only to a server that has none. State Guidebook changes itself, such as the Opted out players, goes in a file of its own, saved when it changes. The one exception is the upgrade from 2.0.1, which on a start that finds `excludedPlayers` in config.yml moves those players to their own file and writes config.yml once without them. It runs before config.yml is first read, so no staff edit can be lost.
+Guidebook reads config.yml and never writes it: staff own it, and an edit they make while the server runs takes effect on the next restart, or for `display` on the next `/guidebook reload` (which re-reads only that key, so staff needn't restart to choose a Display). Guidebook ships a config.yml, copied only to a server that has none. State Guidebook changes itself, such as the Opted out players, goes in a file of its own, saved when it changes. The one exception is the upgrade from 2.0.1, which on a start that finds `excludedPlayers` in config.yml moves those players to their own file and writes config.yml once without them. It runs before config.yml is first read, so no staff edit can be lost.
 
 ## Considered Options
 

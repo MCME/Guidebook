@@ -15,7 +15,7 @@ Whenever it can't show a Welcome, that Welcome uses the Chat display instead.
 
 `runServer` installs Typewriter, its dependencies, a fresh build of this extension and its
 Typewriter page. After the first start, set `display: typewriter` in
-`run/plugins/Guidebook/config.yml` and restart. The log then says "The Typewriter display is
+`run/plugins/Guidebook/config.yml` and run `/guidebook reload`. The log then says "The Typewriter display is
 registered with Guidebook".
 
 - **Web panel:** off in a fresh `run/`. Set `enabled: true` and `panel: enabled: true` in

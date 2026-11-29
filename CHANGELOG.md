@@ -8,7 +8,7 @@ see the GitHub history.
 
 ### Upgrading from 2.0.1
 
-- After upgrading, choose a Display with `display` in `config.yml` and restart.
+- After upgrading, choose a Display with `display` in `config.yml` and run `/guidebook reload`.
 - On its first start, Guidebook moves the Opted out players from `excludedPlayers` in `config.yml`
   to `opted-out.yml`, and adds `display` to `config.yml` with a comment explaining it. Going back
   to 2.0.1 starts it with nobody Opted out.
@@ -40,6 +40,8 @@ see the GitHub history.
   short line for each file it couldn't load (hover for the full reason), instead of always saying
   every Area was reloaded. Startup logs the same count. Two Area files with the same name in
   different world folders are reported, and only one of them is loaded.
+- `/guidebook reload` also picks up a changed `display` in `config.yml`, so choosing a Display no
+  longer needs a restart. Its reply ends with the Display Welcomes now use.
 - `GuidebookSendEvent` isn't fired for Opted out players.
 - Every Area is drawn on the Web map, including one whose world the server hasn't loaded. Guidebook no
   longer waits for Multiverse-Core to start, and no longer logs those Areas as left off the Web map.

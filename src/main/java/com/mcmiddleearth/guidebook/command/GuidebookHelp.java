@@ -70,7 +70,7 @@ final class GuidebookHelp {
                     STAFF,
                     List.of("list [page]", "list <filter> [page]"),
                     "List the areas, or those whose names contain <filter>."),
-            new Entry("reload", STAFF, "reload", "Reload every area from its file."));
+            new Entry("reload", STAFF, "reload", "Reload every area from its file, and the Display from config.yml."));
 
     private GuidebookHelp() {}
 

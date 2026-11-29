@@ -35,7 +35,8 @@ than they could in-game
 Welcomes can instead be typed into a framed box over the chat, which the player reads at their own
 pace and closes with a key. That's the [Typewriter display](typewriter-display/README.md), a
 [Typewriter](https://typewritermc.com) extension released separately on `typewriter-v*` tags. With
-it installed, choose it with `display: typewriter` in `plugins/Guidebook/config.yml` and restart.
+it installed, choose it with `display: typewriter` in `plugins/Guidebook/config.yml` and run
+`/guidebook reload`.
 Without it, or whenever it can't show a Welcome, Welcomes are shown in chat
 
 ## Installing

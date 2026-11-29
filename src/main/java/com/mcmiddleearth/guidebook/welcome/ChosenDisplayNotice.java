@@ -3,6 +3,8 @@ package com.mcmiddleearth.guidebook.welcome;
 import static com.mcmiddleearth.guidebook.text.GuidebookMessages.stressed;
 
 import com.mcmiddleearth.guidebook.text.GuidebookMessages;
+import java.util.Locale;
+import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
@@ -38,12 +40,29 @@ public final class ChosenDisplayNotice implements Listener {
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> warn(player), 1);
     }
 
-    private void warn(Player player) {
-        if (!player.isOnline()) {
-            return;
+    /**
+     * Which Display Welcomes use now, for staff: the chosen one, or the Chat display instead while the chosen one isn't
+     * running, which is then logged so the log can say why.
+     */
+    public static Component current(DisplaySwitchboard switchboard) {
+        if (switchboard.isChosenMissing()) {
+            switchboard.logIfChosenIsMissing();
+            return missing(switchboard);
         }
-        GuidebookMessages.sendError(
-                player,
+        // Capitalised as the glossary writes a Display's name, such as "Typewriter display"
+        String chosen = switchboard.chosen();
+        String display = chosen.substring(0, 1).toUpperCase(Locale.ROOT) + chosen.substring(1) + " display";
+        return GuidebookMessages.info("Welcomes are shown with the ", stressed(display), ".");
+    }
+
+    private void warn(Player player) {
+        if (player.isOnline()) {
+            GuidebookMessages.send(player, missing(switchboard));
+        }
+    }
+
+    private static Component missing(DisplaySwitchboard switchboard) {
+        return GuidebookMessages.error(
                 "The ",
                 stressed(switchboard.chosen()),
                 " display chosen in config.yml isn't running, so every Welcome is shown with the ",

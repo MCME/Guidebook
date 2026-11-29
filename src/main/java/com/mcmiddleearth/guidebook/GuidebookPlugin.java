@@ -100,6 +100,16 @@ public class GuidebookPlugin extends JavaPlugin {
         return displaySwitchboard;
     }
 
+    /** Reads config.yml again and has Welcomes use the Display it now chooses (ADR 0010). */
+    public void reloadDisplay() {
+        reloadConfig();
+        displaySwitchboard.choose(chosenDisplay());
+    }
+
+    private String chosenDisplay() {
+        return getConfig().getString(DisplaySwitchboard.CONFIG_KEY, DisplaySwitchboard.CHAT);
+    }
+
     /** Holds every Area, keeping its file and its marker on the Web map up to date. */
     public AreaStore getAreaStore() {
         return areaStore;
@@ -132,10 +142,7 @@ public class GuidebookPlugin extends JavaPlugin {
         saveDefaultConfig();
         ConfigUpgrade.run(getDataFolder(), optedOutFile, shippedConfig(), getLogger());
 
-        displaySwitchboard = new DisplaySwitchboard(
-                getConfig().getString(DisplaySwitchboard.CONFIG_KEY, DisplaySwitchboard.CHAT),
-                new ChatDisplay(this),
-                getLogger());
+        displaySwitchboard = new DisplaySwitchboard(chosenDisplay(), new ChatDisplay(this), getLogger());
         // Bukkit drops it when Guidebook disables
         getServer()
                 .getServicesManager()

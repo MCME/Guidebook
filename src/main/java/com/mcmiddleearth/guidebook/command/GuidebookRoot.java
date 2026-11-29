@@ -11,6 +11,7 @@ import com.mcmiddleearth.guidebook.dialog.EditDialog;
 import com.mcmiddleearth.guidebook.dialog.PlacementDialog;
 import com.mcmiddleearth.guidebook.text.GuidebookMessages;
 import com.mcmiddleearth.guidebook.text.ReloadReport;
+import com.mcmiddleearth.guidebook.welcome.ChosenDisplayNotice;
 import com.mcmiddleearth.guidebook.worldedit.WorldEditSelections;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -230,11 +231,12 @@ class GuidebookRoot {
     @Executes("reload")
     @Permission(STAFF)
     void reload(CommandSender sender) {
-        List<Component> report = ReloadReport.forChat(
-                GuidebookPlugin.getPluginInstance().getAreaStore().reload());
-        if (report.size() > 1) {
-            GuidebookMessages.startBlock(sender);
-        }
+        GuidebookPlugin plugin = GuidebookPlugin.getPluginInstance();
+        List<Component> report =
+                new ArrayList<>(ReloadReport.forChat(plugin.getAreaStore().reload()));
+        plugin.reloadDisplay();
+        report.add(ChosenDisplayNotice.current(plugin.getDisplaySwitchboard()));
+        GuidebookMessages.startBlock(sender);
         report.forEach(line -> GuidebookMessages.send(sender, line));
     }
 }

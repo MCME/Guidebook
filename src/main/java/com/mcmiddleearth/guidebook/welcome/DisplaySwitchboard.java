@@ -27,11 +27,11 @@ public final class DisplaySwitchboard implements Display, DisplayRegistry {
     static final String MISMATCH =
             "Its plugin was built for another version of Guidebook: update both to versions released together.";
 
-    private final String chosen;
+    private String chosen;
     private final Display chat;
     private final Logger logger;
     private final Map<String, Display> registered = new HashMap<>();
-    // Set once the missing chosen Display is logged, so the log says so once each time it goes missing
+    // Set once the missing chosen Display is logged, so the log says so once each time it goes missing or is chosen
     private boolean missingLogged;
 
     /** @param chosen the name of the Display the server uses, from its config */
@@ -75,6 +75,17 @@ public final class DisplaySwitchboard implements Display, DisplayRegistry {
             logger.warning("The display \"" + chosen + "\" chosen in config.yml isn't registered, so Welcomes use the"
                     + " Chat display. Is the plugin that provides it installed and enabled?");
             missingLogged = true;
+        }
+    }
+
+    /**
+     * Makes {@code name} the chosen Display, for a config.yml staff have changed. Choosing the one already chosen
+     * changes nothing, so a missing one isn't logged again.
+     */
+    public void choose(String name) {
+        if (!normalise(name).equals(chosen)) {
+            chosen = normalise(name);
+            missingLogged = false;
         }
     }
 

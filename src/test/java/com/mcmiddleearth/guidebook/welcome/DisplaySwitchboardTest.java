@@ -129,6 +129,53 @@ class DisplaySwitchboardTest {
     }
 
     @Test
+    void welcomesGoToANewlyChosenDisplay() {
+        switchboard.register("typewriter", typewriter);
+
+        switchboard.choose(DisplaySwitchboard.CHAT);
+        switchboard.show(player, bree);
+
+        assertEquals(List.of("bree"), chatted);
+        assertEquals(List.of(), typed);
+        assertEquals(DisplaySwitchboard.CHAT, switchboard.chosen());
+    }
+
+    @Test
+    void welcomesGoToANewlyChosenDisplayThatIsRegistered() {
+        DisplaySwitchboard chatChosen = new DisplaySwitchboard(DisplaySwitchboard.CHAT, chat, recordingLogger());
+        chatChosen.register("typewriter", typewriter);
+
+        chatChosen.choose("typewriter");
+        chatChosen.show(player, bree);
+
+        assertEquals(List.of("bree"), typed);
+        assertEquals(List.of(), chatted);
+    }
+
+    @Test
+    void choosingADisplayThatIsntRegisteredLogsItMissingAgainOnce() {
+        switchboard.show(player, bree);
+
+        switchboard.choose("other");
+        switchboard.show(player, bree);
+        switchboard.show(player, bree);
+
+        assertEquals(List.of(Level.WARNING, Level.WARNING), logged);
+        assertTrue(logMessages.getLast().contains("\"other\""), logMessages.getLast());
+    }
+
+    @Test
+    void choosingTheSameDisplayAgainChangesNothingAndLogsNothing() {
+        switchboard.show(player, bree);
+
+        switchboard.choose("Typewriter");
+        switchboard.show(player, bree);
+
+        assertEquals(List.of(Level.WARNING), logged);
+        assertEquals(List.of("bree", "bree"), chatted);
+    }
+
+    @Test
     void aRegisteredChosenDisplayIsntLogged() {
         switchboard.register("typewriter", typewriter);
 
