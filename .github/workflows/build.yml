@@ -3,8 +3,9 @@ name: build
 on:
   push:
     branches: [master, development]
-    # Releases are tagged v<version>, like v1.1.4
-    tags: ['v*']
+    # Guidebook releases are tagged v<version>, like v1.1.4. The Typewriter display has its own version and
+    # releases, tagged typewriter-v<version> (ADR 0008)
+    tags: ['v*', 'typewriter-v*']
   pull_request:
   # Publishing is a deliberate act, so it is reachable from the Actions tab ("Run workflow")
   # rather than riding along with every push
@@ -35,9 +36,31 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      # build runs spotlessCheck too, so unformatted code fails here as well as in the pre-commit hook
+      # build runs spotlessCheck too, so unformatted code fails here as well as in the pre-commit hook. Guidebook's
+      # releases leave the Typewriter display out (settings.gradle.kts)
       - name: Build and test
-        run: ./gradlew build --no-daemon --stacktrace
+        run: ./gradlew build --no-daemon --stacktrace ${{ startsWith(github.ref, 'refs/tags/v') && '-PwithoutTypewriter' || '' }}
+
+      # Typewriter's beta repository republishes every beta as engine 0.9.0, so once a newer beta is out the
+      # Typewriter display would be built against it while naming the old one. After the build, so Guidebook's
+      # tests still report, and even when it failed, since a newer beta can break the display's build. Guidebook's
+      # releases leave the display out, so they skip this
+      - name: Check that Typewriter's engine is the build the Typewriter display names
+        if: ${{ !cancelled() && !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          catalog=gradle/libs.versions.toml
+          build=$(sed -n 's/^typewriter *= *"\(.*\)"/\1/p' "$catalog")
+          expected=$(sed -n 's/^typewriterEngineSha1 *= *"\(.*\)"/\1/p' "$catalog")
+          url=https://maven.typewritermc.com/beta/com/typewritermc/engine-paper/0.9.0/engine-paper-0.9.0.jar.sha1
+          if ! body=$(curl -fsS --retry 3 "$url"); then
+            echo "::error::couldn't read the engine's checksum from Typewriter's beta repository ($url)"
+            exit 1
+          fi
+          actual=$(printf '%s\n' "$body" | awk '{print $1; exit}')
+          if [ "$actual" != "$expected" ]; then
+            echo "::error::Typewriter has published a build newer than $build, so the Typewriter display can't be built for $build. Move it to the new build: see typewriter-display/README.md#a-new-typewriter-beta"
+            exit 1
+          fi
 
       # Read from the plugin.yml that went into the jar, so a version that failed to expand shows up
       # here instead of on a server
@@ -62,6 +85,40 @@ jobs:
         with:
           name: ${{ steps.version.outputs.jarname }}
           path: ${{ steps.version.outputs.jar }}
+          if-no-files-found: error
+
+      # Read from the files in the jar rather than the build script: Typewriter reads the extension.json its module
+      # plugin wrote, and the extension reads the lowest Guidebook version from its build.properties
+      - name: Read versions from the Typewriter display's jar
+        id: typewriter
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          # Named from the extension.json that went into the jar, not globbed, so another jar in build/libs
+          # (a sources jar, say) can't break this step
+          version=$(jq -r .extension.version typewriter-display/build/resources/main/extension.json)
+          jar="typewriter-display/build/libs/typewriter-display-$version.jar"
+          if [ ! -f "$jar" ]; then
+            echo "::error::$jar was not built (extension.json says version '$version')"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "engine=$(unzip -p "$jar" extension.json | jq -r .extension.engineVersion)" >> "$GITHUB_OUTPUT"
+          properties=com/mcmiddleearth/guidebook/typewriter/build.properties
+          lowest=$(unzip -p "$jar" "$properties" | tr -d '\r' | sed -n 's/^lowestGuidebookVersion=//p')
+          if [ -z "$lowest" ]; then
+            echo "::error::$jar has no lowestGuidebookVersion in $properties"
+            exit 1
+          fi
+          echo "lowestguidebook=$lowest" >> "$GITHUB_OUTPUT"
+          echo "jar=$jar" >> "$GITHUB_OUTPUT"
+          echo "jarname=$(basename "$jar" .jar)" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the Typewriter display's jar
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.typewriter.outputs.jarname }}
+          path: ${{ steps.typewriter.outputs.jar }}
           if-no-files-found: error
 
       # Every check sits ahead of the publish: the releases repository refuses to redeploy a version
@@ -107,7 +164,8 @@ jobs:
         env:
           MCME_MAVEN_NAME: ${{ secrets.MCME_MAVEN_NAME }}
           MCME_MAVEN_SECRET: ${{ secrets.MCME_MAVEN_SECRET }}
-        run: ./gradlew publish --no-daemon --stacktrace
+        # Only Guidebook is published, so the Typewriter display is left out
+        run: ./gradlew publish --no-daemon --stacktrace -PwithoutTypewriter
 
       - name: GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
@@ -119,3 +177,54 @@ jobs:
           gh release create "$GITHUB_REF_NAME" "$jar" "$jar.sha256" \
             --title "version ${{ steps.version.outputs.version }} for mc ${{ steps.version.outputs.minecraft }}" \
             --notes-file release-notes.md
+
+      # The Typewriter display's release. Nothing is published to Maven: no plugin compiles against it
+      - name: Check that the tag matches the Typewriter display's version
+        if: startsWith(github.ref, 'refs/tags/typewriter-v')
+        run: |
+          if [ "typewriter-v${{ steps.typewriter.outputs.version }}" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match the Typewriter display's version ${{ steps.typewriter.outputs.version }}"
+            exit 1
+          fi
+
+      # The template is at the top of typewriter-display/CHANGELOG.md. A server admin installs from these notes, so
+      # each of its lines must be filled in, and the Typewriter build and lowest Guidebook version must be the ones
+      # built into the jar
+      - name: Extract the Typewriter display's release notes
+        if: startsWith(github.ref, 'refs/tags/typewriter-v')
+        run: |
+          ver="${GITHUB_REF_NAME#typewriter-v}"
+          notes=typewriter-release-notes.md
+          awk -v ver="$ver" '/^## \[/{p = ($2 == "[" ver "]")} p' typewriter-display/CHANGELOG.md > "$notes"
+          if ! head -n 1 "$notes" | grep -qE '^## \[[^]]+\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$'; then
+            echo "::error::typewriter-display/CHANGELOG.md needs a dated section for $ver, headed '## [$ver] - YYYY-MM-DD'"
+            exit 1
+          fi
+          engine="${{ steps.typewriter.outputs.engine }}"
+          if ! grep -qF -- "- **Typewriter build:** \`$engine\`" "$notes"; then
+            echo "::error::the notes for $ver must name the Typewriter build the jar needs: - **Typewriter build:** \`$engine\`"
+            exit 1
+          fi
+          lowest="${{ steps.typewriter.outputs.lowestguidebook }}"
+          if ! grep -qF -- "- **Lowest Guidebook version:** \`$lowest\`" "$notes"; then
+            echo "::error::the notes for $ver must name the lowest Guidebook version built into the jar: - **Lowest Guidebook version:** \`$lowest\`"
+            exit 1
+          fi
+          if ! grep -qE -- '^- \*\*Typewriter page:\*\* (replace|keep|new)' "$notes"; then
+            echo "::error::the notes for $ver must say whether to replace the Typewriter page: - **Typewriter page:** replace, keep or new"
+            exit 1
+          fi
+
+      # Not marked latest, so the repository's latest release stays Guidebook's own
+      - name: GitHub release of the Typewriter display
+        if: startsWith(github.ref, 'refs/tags/typewriter-v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          jar="${{ steps.typewriter.outputs.jar }}"
+          page=typewriter-display/guidebook.json
+          (cd "$(dirname "$jar")" && sha256sum "$(basename "$jar")" > "$(basename "$jar").sha256")
+          gh release create "$GITHUB_REF_NAME" "$jar" "$jar.sha256" "$page" \
+            --latest=false \
+            --title "Typewriter display ${{ steps.typewriter.outputs.version }} for Typewriter ${{ steps.typewriter.outputs.engine }}" \
+            --notes-file typewriter-release-notes.md
