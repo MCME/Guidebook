@@ -4,14 +4,23 @@ All notable changes to Guidebook are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Versions before 2.0.1 have no entries;
 see the GitHub history.
 
-## [2.1.0] - 2026-11-24
+## [2.1.0] - 2026-12-01
 
 ### Upgrading from 2.0.1
 
 - After upgrading, choose a Display with `display` in `config.yml` and run `/guidebook reload`.
 - On its first start, Guidebook moves the Opted out players from `excludedPlayers` in `config.yml`
   to `opted-out.yml`, and adds `display` to `config.yml` with a comment explaining it. Going back
-  to 2.0.1 starts it with nobody Opted out.
+  to 2.0.1 starts it with nobody Opted out, unless `players` in `opted-out.yml` is first copied
+  back to `excludedPlayers` in `config.yml`.
+- On its first start, and on each `/guidebook reload`, an Area file whose name matches another's
+  ignoring case, in any world folder, is renamed in its own folder to `<name>-duplicate.yml` (then
+  `-duplicate2`, …), and both Areas load. Before, two files with the same name in different world
+  folders loaded as one Area, and names differing only in case shared one Web map marker. Going
+  back to 2.0.1 keeps the new file names. Check for such names, and for symbolic links inside
+  `plugins/Guidebook`, before upgrading.
+- MiniGames 2.6.x calls Guidebook classes that this version removes (see Removed), so its
+  GeoGuessr fails with 2.1.0. Install MiniGames 3.0.0 or newer first.
 
 ### Added
 
@@ -24,6 +33,9 @@ see the GitHub history.
   told so, and that Welcomes are using the Chat display.
 - The Edit dialog's Preview shows the Description as the server's Display would. A Display shows
   its own preview by overriding `Display#previewDescription`; by default it previews as chat.
+- Staff who join while any Area is a duplicate are told so, with buttons to compare, rename or
+  delete it, and `/guidebook reload` lists them too. Names ending in `-duplicate` are kept for these
+  duplicates, so `/guidebook create` and rename refuse them.
 
 ### Changed
 
@@ -38,8 +50,8 @@ see the GitHub history.
 - Guidebook no longer writes `config.yml`, so an edit to it is never undone when the server stops.
 - `/guidebook reload` says how many Area files it loaded and how many Areas are Disabled, with a
   short line for each file it couldn't load (hover for the full reason), instead of always saying
-  every Area was reloaded. Startup logs the same count. Two Area files with the same name in
-  different world folders are reported, and only one of them is loaded.
+  every Area was reloaded. Startup logs the same count. Area files whose names clash ignoring case
+  are renamed, and both load (see Upgrading from 2.0.1).
 - `/guidebook reload` also picks up a changed `display` in `config.yml`, so choosing a Display no
   longer needs a restart. Its reply ends with the Display Welcomes now use.
 - `GuidebookSendEvent` isn't fired for Opted out players.
@@ -77,6 +89,12 @@ see the GitHub history.
   were only saved when the server stopped.
 - A malformed player UUID among the Opted out players is skipped and reported in the server log.
   Before, it stopped Guidebook enabling.
+
+### Removed
+
+- The `data`, `listener` and `util` packages, including the static `data.PluginData`. Areas are
+  now in `area`, Welcomes in `welcome` and text in `text`. A plugin that used those classes must
+  change. To hold back a Welcome, cancel `GuidebookSendEvent` in `events`, which is unchanged.
 
 ## [2.0.1] - 2026-10-20
 
