@@ -72,7 +72,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.mcmiddleearth:Guidebook:2.0.1")
+    compileOnly("com.mcmiddleearth:Guidebook:2.1.0")
 }
 ```
 
