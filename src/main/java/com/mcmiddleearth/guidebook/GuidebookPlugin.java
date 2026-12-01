@@ -16,18 +16,32 @@
  */
 package com.mcmiddleearth.guidebook;
 
+import com.mcmiddleearth.guidebook.area.AreaFolder;
+import com.mcmiddleearth.guidebook.area.AreaMarkers;
+import com.mcmiddleearth.guidebook.area.AreaStore;
+import com.mcmiddleearth.guidebook.command.DuplicateNotice;
 import com.mcmiddleearth.guidebook.command.GuidebookRootBrigadier;
-import com.mcmiddleearth.guidebook.data.InfoArea;
-import com.mcmiddleearth.guidebook.data.PluginData;
-import com.mcmiddleearth.guidebook.listener.PlayerListener;
+import com.mcmiddleearth.guidebook.events.GuidebookSendEvent;
+import com.mcmiddleearth.guidebook.text.ReloadReport;
 import com.mcmiddleearth.guidebook.webmap.NoWebMap;
 import com.mcmiddleearth.guidebook.webmap.WebMap;
 import com.mcmiddleearth.guidebook.webmap.dynmap.DynmapWebMap;
+import com.mcmiddleearth.guidebook.welcome.ChatDisplay;
+import com.mcmiddleearth.guidebook.welcome.ChosenDisplayNotice;
+import com.mcmiddleearth.guidebook.welcome.ConfigUpgrade;
+import com.mcmiddleearth.guidebook.welcome.DisplayRegistry;
+import com.mcmiddleearth.guidebook.welcome.DisplaySwitchboard;
+import com.mcmiddleearth.guidebook.welcome.OptedOutYamlFile;
+import com.mcmiddleearth.guidebook.welcome.Watchman;
+import com.mcmiddleearth.guidebook.welcome.WatchmanListener;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
-import java.util.List;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.time.InstantSource;
+import java.util.Objects;
 import org.bukkit.Bukkit;
-import org.bukkit.Location;
-import org.bukkit.entity.Player;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /**
@@ -42,6 +56,11 @@ public class GuidebookPlugin extends JavaPlugin {
 
     private WebMap webMap = new NoWebMap();
 
+    private AreaStore areaStore;
+
+    private DisplaySwitchboard displaySwitchboard;
+    private Watchman watchman;
+
     public static GuidebookPlugin getPluginInstance() {
         return pluginInstance;
     }
@@ -49,12 +68,14 @@ public class GuidebookPlugin extends JavaPlugin {
     @Override
     public void onEnable() {
         pluginInstance = this;
-        // Before loading, so loading draws the Areas once
         useWebMap();
-        PluginData.loadData();
+        areaStore = new AreaStore(
+                new AreaFolder(getDataFolder()),
+                webMap.layer(AreaMarkers.LAYER_ID, AreaMarkers.LAYER_LABEL, true),
+                getLogger());
+        ReloadReport.forLog(areaStore.reload()).forEach(getLogger()::info);
 
-        this.initializePlayerMoveRunnable();
-        getServer().getPluginManager().registerEvents(new PlayerListener(), this);
+        startWatchman();
 
         // Register the command with the description and aliases declared as annotations
         this.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS, event -> {
@@ -66,8 +87,45 @@ public class GuidebookPlugin extends JavaPlugin {
 
     @Override
     public void onDisable() {
-        PluginData.disable();
+        if (watchman != null) {
+            watchman.close();
+        }
         webMap.close();
+    }
+
+    /**
+     * The server's Display, public so the Edit dialog can preview a Description as it shows it. Other plugins register
+     * theirs through the {@link DisplayRegistry} service instead.
+     */
+    public DisplaySwitchboard getDisplaySwitchboard() {
+        return displaySwitchboard;
+    }
+
+    /** Reads config.yml again and has Welcomes use the Display it now chooses (ADR 0010). */
+    public void reloadDisplay() {
+        reloadConfig();
+        displaySwitchboard.choose(chosenDisplay());
+    }
+
+    private String chosenDisplay() {
+        return getConfig().getString(DisplaySwitchboard.CONFIG_KEY, DisplaySwitchboard.CHAT);
+    }
+
+    /** Holds every Area, keeping its file and its marker on the Web map up to date. */
+    public AreaStore getAreaStore() {
+        return areaStore;
+    }
+
+    /** Notices players entering Areas and gives them their Welcomes. */
+    public Watchman getWatchman() {
+        return watchman;
+    }
+
+    /** config.yml as it is in Guidebook's jar. */
+    private YamlConfiguration shippedConfig() {
+        return YamlConfiguration.loadConfiguration(new InputStreamReader(
+                Objects.requireNonNull(getResource("config.yml"), "config.yml is missing from Guidebook's jar"),
+                StandardCharsets.UTF_8));
     }
 
     private void useWebMap() {
@@ -77,38 +135,39 @@ public class GuidebookPlugin extends JavaPlugin {
         } else {
             getLogger().info("Dynmap isn't running, so Guidebook areas aren't drawn on a Web map.");
         }
-        PluginData.useWebMap(webMap);
     }
 
-    public void initializePlayerMoveRunnable() {
+    private void startWatchman() {
+        OptedOutYamlFile optedOutFile = new OptedOutYamlFile(getDataFolder(), getLogger());
+        // Before config.yml is first read, since Bukkit keeps what it read then
+        saveDefaultConfig();
+        ConfigUpgrade.run(getDataFolder(), optedOutFile, shippedConfig(), getLogger());
+
+        displaySwitchboard = new DisplaySwitchboard(chosenDisplay(), new ChatDisplay(this), getLogger());
+        // Bukkit drops it when Guidebook disables
+        getServer()
+                .getServicesManager()
+                .register(DisplayRegistry.class, displaySwitchboard, this, ServicePriority.Normal);
+
+        watchman = new Watchman(
+                displaySwitchboard,
+                (player, areaName) -> {
+                    GuidebookSendEvent event = new GuidebookSendEvent(player, areaName);
+                    event.callEvent();
+                    return event.isCancelled();
+                },
+                InstantSource.system(),
+                (ticks, task) -> getServer().getScheduler().runTaskLater(this, task, ticks),
+                optedOutFile);
+
+        getServer().getPluginManager().registerEvents(new WatchmanListener(watchman), this);
+        getServer().getPluginManager().registerEvents(new ChosenDisplayNotice(displaySwitchboard, this), this);
+        getServer().getPluginManager().registerEvents(new DuplicateNotice(areaStore, this), this);
         getServer()
                 .getScheduler()
                 .scheduleSyncRepeatingTask(
                         this,
-                        () -> {
-                            List<InfoArea> enabledAreas = PluginData.getInfoAreas().values().stream()
-                                    .filter(InfoArea::isEnabled)
-                                    .toList();
-
-                            for (Player player : Bukkit.getOnlinePlayers()) {
-                                Location playerLocation = player.getLocation();
-
-                                for (InfoArea area : enabledAreas) {
-                                    boolean isInside = area.containsPlayer(player);
-
-                                    if (!isInside) {
-                                        if (area.isInside(playerLocation)) {
-                                            area.onRegionEnter(player);
-                                        }
-                                        continue;
-                                    }
-
-                                    if (!area.isNear(playerLocation)) {
-                                        area.onRegionLeave(player);
-                                    }
-                                }
-                            }
-                        },
+                        () -> watchman.tick(areaStore.all(), Bukkit.getOnlinePlayers()),
                         INITIAL_DELAY_TICKS,
                         INTERVAL_TICKS);
     }

@@ -3,12 +3,15 @@ package com.mcmiddleearth.guidebook.command;
 import static com.mcmiddleearth.guidebook.command.GuidebookHelp.STAFF;
 import static com.mcmiddleearth.guidebook.command.GuidebookHelp.USER;
 
-import com.mcmiddleearth.guidebook.data.InfoArea;
-import com.mcmiddleearth.guidebook.data.PluginData;
+import com.mcmiddleearth.guidebook.GuidebookPlugin;
+import com.mcmiddleearth.guidebook.area.Area;
+import com.mcmiddleearth.guidebook.area.ChangeOutcome;
+import com.mcmiddleearth.guidebook.area.WorldPoint;
 import com.mcmiddleearth.guidebook.dialog.EditDialog;
 import com.mcmiddleearth.guidebook.dialog.PlacementDialog;
-import com.mcmiddleearth.guidebook.util.DevUtil;
-import com.mcmiddleearth.guidebook.util.GuidebookMessages;
+import com.mcmiddleearth.guidebook.text.GuidebookMessages;
+import com.mcmiddleearth.guidebook.text.ReloadReport;
+import com.mcmiddleearth.guidebook.welcome.ChosenDisplayNotice;
 import com.mcmiddleearth.guidebook.worldedit.WorldEditSelections;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -17,16 +20,16 @@ import java.util.Optional;
 import java.util.OptionalInt;
 import java.util.logging.Level;
 import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
 import net.strokkur.commands.Command;
 import net.strokkur.commands.DefaultExecutes;
 import net.strokkur.commands.Executes;
-import net.strokkur.commands.Literal;
-import net.strokkur.commands.arguments.IntArg;
 import net.strokkur.commands.arguments.StringArg;
 import net.strokkur.commands.paper.Description;
 import net.strokkur.commands.paper.Executor;
 import net.strokkur.commands.paper.arguments.CustomArg;
 import net.strokkur.commands.permission.Permission;
+import org.bukkit.Bukkit;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
@@ -42,7 +45,7 @@ class GuidebookRoot {
     // lands on the node where its path ends, so an empty path would put it on the /guidebook root and lock
     // guidebook.user players out of on, off and help. See docs/adr/0001-commands-via-strokkcommands.md
 
-    // Runs for bare /guidebook and every incomplete command, such as "move" or "dev level". The root needs
+    // Runs for bare /guidebook and every incomplete command, such as "move" or "list". The root needs
     // guidebook.user or guidebook.staff, and the help is filtered to what the sender may run
     @DefaultExecutes
     void help(CommandSender sender, List<String> args) {
@@ -67,43 +70,51 @@ class GuidebookRoot {
     @Executes("on")
     @Permission(USER)
     void on(CommandSender sender, @Executor Player player) {
-        PluginData.include(player);
+        GuidebookPlugin.getPluginInstance().getWatchman().optIn(player.getUniqueId());
         GuidebookMessages.sendInfo(sender, "You will now receive info messages from Guidebook.");
     }
 
     @Executes("off")
     @Permission(USER)
     void off(CommandSender sender, @Executor Player player) {
-        PluginData.exclude(player);
+        GuidebookPlugin.getPluginInstance().getWatchman().optOut(player.getUniqueId());
         GuidebookMessages.sendInfo(sender, "You will no longer receive info messages from Guidebook.");
     }
 
     @Executes("select")
     @Permission(STAFF)
-    void select(@Executor Player player, @CustomArg(AreaArgument.class) InfoArea area) {
+    void select(@Executor Player player, @CustomArg(AreaArgument.class) Area area) {
         // By name, as the Area's world may not be loaded
-        String worldName = area.getWorldName();
+        String worldName = area.worldName();
         World world = player.getWorld();
         if (!world.getName().equals(worldName)) {
             GuidebookMessages.sendError(
                     player,
-                    GuidebookMessages.area(area.getName()),
+                    GuidebookMessages.area(area.name()),
                     " is in " + worldName + ". Go to that world to select it.");
             return;
         }
-        WorldEditSelections.select(player, world, area.getGeometry());
+        WorldEditSelections.select(player, world, area.geometry());
         GuidebookMessages.sendInfo(
                 player,
                 "Your WorldEdit selection is now ",
-                GuidebookMessages.area(area.getName()),
-                " (" + area.getShape().displayName() + ").");
+                GuidebookMessages.area(area.name()),
+                " (" + area.shape().displayName() + ").");
     }
 
     @Executes("warp")
     @Permission(STAFF)
-    void warp(CommandSender sender, @Executor Player player, @CustomArg(AreaArgument.class) InfoArea area) {
-        player.teleport(area.getLocation());
-        GuidebookMessages.sendInfo(sender, "You are now at ", GuidebookMessages.area(area.getName()), ".");
+    void warp(CommandSender sender, @Executor Player player, @CustomArg(AreaArgument.class) Area area) {
+        // By name, as the Area's world may not be loaded
+        String worldName = area.worldName();
+        World world = Bukkit.getWorld(worldName);
+        if (world == null) {
+            GuidebookMessages.sendError(
+                    sender, GuidebookMessages.area(area.name()), " is in " + worldName + ", which isn't loaded.");
+            return;
+        }
+        player.teleport(area.warpPoint().toLocation(world));
+        GuidebookMessages.sendInfo(sender, "You are now at ", GuidebookMessages.area(area.name()), ".");
     }
 
     @Executes("create")
@@ -116,15 +127,15 @@ class GuidebookRoot {
 
     @Executes("move")
     @Permission(STAFF)
-    void move(@Executor Player player, @CustomArg(AreaArgument.class) InfoArea area) {
+    void move(@Executor Player player, @CustomArg(AreaArgument.class) Area area) {
         PlacementDialog.openToMove(player, area);
     }
 
     @Executes("edit")
     @Permission(STAFF)
     void editHere(@Executor Player player) {
-        List<InfoArea> here = PluginData.getInfoAreas().values().stream()
-                .filter(area -> area.isInside(player.getLocation()))
+        List<Area> here = GuidebookPlugin.getPluginInstance().getAreaStore().all().stream()
+                .filter(area -> area.isInside(WorldPoint.from(player.getLocation())))
                 .toList();
         if (here.size() == 1) {
             EditDialog.open(player, here.getFirst());
@@ -134,7 +145,7 @@ class GuidebookRoot {
         } else {
             List<Object> parts = new ArrayList<>();
             parts.add("You're standing in more than one Guidebook area (");
-            here.stream().map(InfoArea::getName).sorted().forEach(name -> {
+            here.stream().map(Area::name).sorted().forEach(name -> {
                 if (parts.size() > 1) {
                     parts.add(", ");
                 }
@@ -147,7 +158,7 @@ class GuidebookRoot {
 
     @Executes("edit")
     @Permission(STAFF)
-    void edit(@Executor Player player, @CustomArg(AreaArgument.class) InfoArea area) {
+    void edit(@Executor Player player, @CustomArg(AreaArgument.class) Area area) {
         EditDialog.open(player, area);
     }
 
@@ -155,34 +166,50 @@ class GuidebookRoot {
     @Permission(STAFF)
     void rename(
             CommandSender sender,
-            @CustomArg(AreaArgument.class) InfoArea area,
+            @CustomArg(AreaArgument.class) Area area,
             @GuidebookCreate.NameSuggestions @CustomArg(NewAreaNameArgument.class) String newName) {
-        String oldName = area.getName();
-        boolean oldFileDeleted;
-        try {
-            oldFileDeleted = PluginData.renameInfoArea(area, newName);
-        } catch (IOException ex) {
-            Logger.getLogger(GuidebookRoot.class.getName()).log(Level.SEVERE, null, ex);
-            GuidebookMessages.sendNotDone(sender, oldName, "renamed");
-            return;
+        String oldName = area.name();
+        ChangeOutcome outcome =
+                GuidebookPlugin.getPluginInstance().getAreaStore().rename(area, newName);
+        switch (outcome) {
+            case ChangeOutcome.Done() -> sendRenamed(sender, oldName, newName);
+            case ChangeOutcome.DoneButOldFileLeft(String worldName, String areaName) -> {
+                sendRenamed(sender, oldName, newName);
+                GuidebookMessages.sendError(
+                        sender,
+                        "The old Area file " + worldName + "/" + areaName + ".yml couldn't be deleted. Delete it"
+                                + " before reloading, or the Area will load under both names.");
+            }
+            // The argument checks the name, so this only happens if it was taken in between
+            case ChangeOutcome.NameTaken() ->
+                GuidebookMessages.sendError(
+                        sender,
+                        "An Area already has the name ",
+                        GuidebookMessages.stressed(newName),
+                        ". ",
+                        GuidebookMessages.area(oldName),
+                        " was NOT renamed.");
+            case ChangeOutcome.NotWritten(IOException cause) -> {
+                Logger.getLogger(GuidebookRoot.class.getName()).log(Level.SEVERE, null, cause);
+                GuidebookMessages.sendNotDone(sender, oldName, "renamed");
+            }
+            case ChangeOutcome.Gone() ->
+                GuidebookMessages.sendGoneMeanwhile(sender, oldName, "typed the command", "renamed");
         }
+    }
+
+    private static void sendRenamed(CommandSender sender, String oldName, String newName) {
         GuidebookMessages.sendInfo(
                 sender,
                 GuidebookMessages.area(oldName),
                 " has been renamed to ",
                 GuidebookMessages.stressed(newName),
                 ".");
-        if (!oldFileDeleted) {
-            GuidebookMessages.sendError(
-                    sender,
-                    "The old data file " + oldName
-                            + ".yml couldn't be deleted. Delete it before reloading, or the area will load under both names.");
-        }
     }
 
     @Executes("delete")
     @Permission(STAFF)
-    void delete(CommandSender sender, @CustomArg(AreaArgument.class) InfoArea area) {
+    void delete(CommandSender sender, @CustomArg(AreaArgument.class) Area area) {
         GuidebookDelete.delete(sender, area);
     }
 
@@ -204,45 +231,13 @@ class GuidebookRoot {
     @Executes("reload")
     @Permission(STAFF)
     void reload(CommandSender sender) {
-        PluginData.loadData();
-        GuidebookMessages.sendInfo(sender, "All Guidebook areas reloaded from file.");
-    }
-
-    @Executes("dev")
-    @Permission(STAFF)
-    void dev(CommandSender sender) {
-        GuidebookDev.showState(sender);
-    }
-
-    @Executes("dev")
-    @Permission(STAFF)
-    void devConsole(
-            CommandSender sender,
-            @SuppressWarnings({"unused", "SameParameterValue"}) @Literal("console") String console,
-            boolean output) {
-        DevUtil.setConsoleOutput(output);
-        GuidebookDev.showState(sender);
-    }
-
-    @Executes("dev")
-    @Permission(STAFF)
-    void devLevel(
-            CommandSender sender,
-            @SuppressWarnings({"unused", "SameParameterValue"}) @Literal("level") String levelLiteral,
-            @IntArg int level) {
-        DevUtil.setLevel(level);
-        GuidebookDev.showState(sender);
-    }
-
-    @Executes("dev")
-    @Permission(STAFF)
-    void devWatchOrUnwatch(
-            CommandSender sender, @Executor Player player, @Literal({"watch", "unwatch"}) String action) {
-        if (action.equals("watch")) {
-            DevUtil.add(player);
-        } else {
-            DevUtil.remove(player);
-        }
-        GuidebookDev.showState(sender);
+        GuidebookPlugin plugin = GuidebookPlugin.getPluginInstance();
+        List<Component> report =
+                new ArrayList<>(ReloadReport.forChat(plugin.getAreaStore().reload()));
+        plugin.reloadDisplay();
+        report.add(ChosenDisplayNotice.current(plugin.getDisplaySwitchboard()));
+        report.addAll(DuplicateNotice.lines(plugin.getAreaStore().clashes()));
+        GuidebookMessages.startBlock(sender);
+        report.forEach(line -> GuidebookMessages.send(sender, line));
     }
 }
